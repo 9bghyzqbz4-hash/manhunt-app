@@ -7,7 +7,7 @@ from manhunt_server import Coordonnees, PartieManhunt
 
 app = FastAPI()
 
-# Partie active en mémoire (centre initial : exemple Troyes, adaptable)
+# Centre initial de la zone (800 m de diamètre)
 CENTRE_DEFAUT = Coordonnees(48.2973, 4.0744)
 POINTS_VALIDES = [
     Coordonnees(48.2975, 4.0748),
@@ -28,7 +28,6 @@ async def boucle_serveur():
             if id_joueur in partie.joueurs:
                 try:
                     etat = partie.obtenir_etat_interface_joueur(id_joueur)
-                    # Sérialisation propre des dataclasses
                     payload = json.dumps(etat, default=lambda o: o.__dict__)
                     await ws.send_text(payload)
                 except Exception:
@@ -68,13 +67,16 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
             action = data.get("action")
 
             if action == "rejoindre":
-                msg = partie.rejoindre_salon(
-                    id_joueur=id_joueur,
-                    nom=data["nom"],
-                    code_saisi=data["code"],
-                    consentement_gps=True,
-                )
-                await websocket.send_text(json.dumps({"info": msg}))
+                try:
+                    msg = partie.rejoindre_salon(
+                        id_joueur=id_joueur,
+                        nom=data["nom"],
+                        code_saisi=data["code"],
+                        consentement_gps=True,
+                    )
+                    await websocket.send_text(json.dumps({"info": msg}))
+                except Exception as e:
+                    await websocket.send_text(json.dumps({"info": f"Erreur : {e}"}))
 
             elif action == "gps":
                 partie.recevoir_position_gps(
@@ -84,11 +86,11 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                 )
 
             elif action == "lancer":
-                # Répartition automatique 4 chasseurs / 6 fugitifs si non définie
-                ids = list(partie.joueurs.keys())
-                if len(ids) == 10:
-                    partie.constituer_equipes(ids[:4])
+                try:
+                    partie.constituer_equipes()
                     partie.lancer_partie(id_joueur)
+                except Exception as e:
+                    await websocket.send_text(json.dumps({"info": f"Impossible de lancer : {e}"}))
 
             elif action == "sos":
                 partie.declencher_sos(id_joueur, data.get("message", "Urgence"))
