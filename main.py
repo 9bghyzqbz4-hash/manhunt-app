@@ -8,7 +8,6 @@ from manhunt_server import Coordonnees, PartieManhunt
 
 app = FastAPI()
 
-# Lit le code PIN depuis le coffre-fort privé de Render (invisible sur GitHub)
 CODE_PIN_ADMIN = os.environ.get("CODE_PIN_ADMIN")
 
 CENTRE_DEFAUT = Coordonnees(48.2973, 4.0744)
@@ -50,7 +49,7 @@ async def accueil():
 
 @app.get("/info-partie")
 async def info_partie(pin: str = ""):
-    if not CODE_PIN_ADMIN or pin != CODE_PIN_ADMIN:
+    if not CODE_PIN_ADMIN or pin.strip() != CODE_PIN_ADMIN.strip():
         return {"erreur": "Code PIN admin incorrect"}
     return {
         "id_partie": partie.id_partie,
@@ -73,7 +72,8 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
             if action == "rejoindre":
                 try:
                     pin_saisi = str(data.get("pin_admin", "")).strip()
-                    est_admin = bool(CODE_PIN_ADMIN) and (pin_saisi == CODE_PIN_ADMIN)
+                    est_admin = bool(CODE_PIN_ADMIN) and (pin_saisi == CODE_PIN_ADMIN.strip())
+                    code_a_utiliser = partie.code_participation if est_admin else str(data.get("code", "")).strip().upper()
 
                     if len(partie.joueurs) == 0 and not est_admin:
                         raise PermissionError("Attends que l'administrateur ouvre le salon.")
@@ -81,11 +81,12 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                     msg = partie.rejoindre_salon(
                         id_joueur=id_joueur,
                         nom=data["nom"],
-                        code_saisi=data["code"],
+                        code_saisi=code_a_utiliser,
                         consentement_gps=True,
                     )
                     if est_admin:
                         partie.organisateur_id = id_joueur
+                        msg = f"Salon ouvert ! Code à donner aux joueurs : {partie.code_participation}"
 
                     await websocket.send_text(json.dumps({"info": msg, "is_admin": est_admin}))
                 except Exception as e:
