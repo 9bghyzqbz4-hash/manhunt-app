@@ -170,8 +170,7 @@ class ZoneDeJeu:
 class PartieManhunt:
     """
     Autorité centrale de la partie.
-    Gère le chronomètre maître, le filtrage GPS et la zone dynamique
-    pour n'importe quel nombre de joueurs (ratio 40 % chasseurs / 60 % fugitifs).
+    Centre automatiquement la zone de jeu sur les joueurs au lancement.
     """
 
     def __init__(
@@ -338,7 +337,7 @@ class PartieManhunt:
         self._terminer_partie(vainqueur="Aucun (Arrêt d'urgence)", motif=motif)
 
     # --------------------------------------------------------------------------
-    # LANCEMENT & TRAITEMENT GPS
+    # LANCEMENT (CENTRAGE AUTO SUR LES JOUEURS) & TRAITEMENT GPS
     # --------------------------------------------------------------------------
     def lancer_partie(self, id_demandeur: str):
         if id_demandeur != self.organisateur_id:
@@ -349,6 +348,15 @@ class PartieManhunt:
             raise RuntimeError("Au moins 2 joueurs et les équipes doivent être prêts.")
         if not all(j.connecte and j.gps_actif and j.position_reelle for j in self.joueurs.values()):
             raise RuntimeError("Tous les joueurs doivent avoir un GPS et une connexion actifs.")
+
+        # Centre la zone de 800m sur la position moyenne des joueurs au moment du lancement
+        positions = [j.position_reelle for j in self.joueurs.values() if j.position_reelle]
+        centre_joueurs = Coordonnees(
+            lat=sum(p.lat for p in positions) / len(positions),
+            lon=sum(p.lon for p in positions) / len(positions),
+        )
+        self.zone.centre = centre_joueurs
+        self.points_valides_carte = [centre_joueurs.decaler_aleatoirement(250.0) for _ in range(12)]
 
         for j in self.joueurs.values():
             j.statut = StatutJoueur.EN_JEU
@@ -371,6 +379,15 @@ class PartieManhunt:
         joueur.position_reelle = coords
         joueur.precision_gps_m = precision_m
         joueur.derniere_maj_gps = time.time()
+
+        # En phase de préparation, le cercle suit la position des joueurs en direct
+        if self.phase == PhaseJeu.PREPARATION:
+            positions = [j.position_reelle for j in self.joueurs.values() if j.position_reelle]
+            if positions:
+                self.zone.centre = Coordonnees(
+                    lat=sum(p.lat for p in positions) / len(positions),
+                    lon=sum(p.lon for p in positions) / len(positions),
+                )
 
         if self.phase in (PhaseJeu.AVANCE_FUGITIFS, PhaseJeu.CHASSE) and joueur.est_actif:
             self._evaluer_presence_zone(joueur)
