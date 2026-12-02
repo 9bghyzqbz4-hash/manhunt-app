@@ -7,7 +7,6 @@ from manhunt_server import Coordonnees, PartieManhunt
 
 app = FastAPI()
 
-# Centre initial de la zone (800 m de diamètre)
 CENTRE_DEFAUT = Coordonnees(48.2973, 4.0744)
 POINTS_VALIDES = [
     Coordonnees(48.2975, 4.0748),
@@ -18,10 +17,10 @@ POINTS_VALIDES = [
 
 partie = PartieManhunt(centre_initial=CENTRE_DEFAUT, points_valides_carte=POINTS_VALIDES)
 connexions_actives: Dict[str, WebSocket] = {}
+admin_verrouille = False
 
 
 async def boucle_serveur():
-    """Exécute le tick du jeu chaque seconde et synchronise tous les téléphones."""
     while True:
         partie.tick()
         for id_joueur, ws in list(connexions_actives.items()):
@@ -41,13 +40,19 @@ async def demarrage():
 
 
 @app.get("/")
-async def accueil():
+async def accueil_joueurs():
     with open("index.html", "r", encoding="utf-8") as f:
         return HTMLResponse(f.read())
 
 
-@app.get("/info-partie")
-async def info_partie():
+@app.get("/chef")
+async def accueil_admin():
+    with open("index.html", "r", encoding="utf-8") as f:
+        return HTMLResponse(f.read())
+
+
+@app.get("/info-partie-chef")
+async def info_partie_chef():
     return {
         "id_partie": partie.id_partie,
         "code_participation": partie.code_participation,
@@ -67,14 +72,25 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
             action = data.get("action")
 
             if action == "rejoindre":
+                global admin_verrouille
                 try:
+                    demande_admin = bool(data.get("is_admin"))
+                    est_admin = demande_admin and not admin_verrouille
+
+                    if len(partie.joueurs) == 0 and not est_admin:
+                        raise PermissionError("Attends que l'administrateur ouvre le salon.")
+
                     msg = partie.rejoindre_salon(
                         id_joueur=id_joueur,
                         nom=data["nom"],
                         code_saisi=data["code"],
                         consentement_gps=True,
                     )
-                    await websocket.send_text(json.dumps({"info": msg}))
+                    if est_admin:
+                        partie.organisateur_id = id_joueur
+                        admin_verrouille = True
+
+                    await websocket.send_text(json.dumps({"info": msg, "is_admin": est_admin}))
                 except Exception as e:
                     await websocket.send_text(json.dumps({"info": f"Erreur : {e}"}))
 
