@@ -96,7 +96,7 @@
       justify-content: center;
       align-items: center;
       z-index: 9999;
-      gap: 14px;
+      gap: 12px;
       padding: 20px;
     }
     input {
@@ -125,10 +125,11 @@
 <body>
 
   <div id="login-modal">
-    <h2 id="modal-title" style="margin:0;">MANHUNT</h2>
+    <h2 style="margin:0;">MANHUNT</h2>
     <div id="code-info">Entre le code donné par l'organisateur</div>
     <input id="nom" placeholder="Ton pseudo" autocomplete="off" />
     <input id="code" placeholder="Code de partie (6 lettres)" autocomplete="off" autocapitalize="characters" />
+    <input id="pin-admin" type="tel" inputmode="numeric" placeholder="Code PIN Admin (toi seul)" autocomplete="off" />
     <button class="btn-start" onclick="rejoindre()">Rejoindre (Autoriser GPS)</button>
   </div>
 
@@ -146,138 +147,4 @@
       <span id="fugitifs">Fugitifs libres: 0</span>
     </div>
     <div class="actions-row">
-      <button class="btn-center" onclick="recentrer()">Ma position</button>
-      <button id="btn-lancer" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'lancer'})">Lancer</button>
-      <button class="btn-sos" onclick="envoyerAction({action: 'sos'})">SOS</button>
-    </div>
-  </div>
-
-  <script>
-    const idJoueur = "joueur_" + Math.random().toString(36).substring(2, 9);
-    const estPageChef = location.pathname === "/chef";
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${location.host}/ws/${idJoueur}`);
-
-    if (estPageChef) {
-      document.getElementById("modal-title").innerText = "MANHUNT — ADMIN";
-      document.getElementById("code-info").innerText = "Chargement du code de partie...";
-      fetch("/info-partie-chef")
-        .then(r => r.json())
-        .then(data => {
-          document.getElementById("code").value = data.code_participation;
-          document.getElementById("code-info").innerText = `Code à partager aux joueurs : ${data.code_participation}`;
-          document.getElementById("code-info").style.color = "#00e676";
-        })
-        .catch(() => {
-          document.getElementById("code-info").innerText = "Serveur en réveil, recharge la page dans 30s.";
-        });
-    }
-
-    const map = L.map("map", { zoomControl: false }).setView([48.2973, 4.0744], 15);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
-
-    let cercleZone = null;
-    let marqueurJoueur = null;
-    let dernierePos = null;
-    let cerclesFugitifs = [];
-    let alertePermissionAffichee = false;
-
-    function recentrer() {
-      if (dernierePos) {
-        map.setView([dernierePos.lat, dernierePos.lon], 16);
-      }
-    }
-
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.info) {
-        if (data.is_admin) {
-          document.getElementById("btn-lancer").style.display = "block";
-        }
-        return alert(data.info);
-      }
-      if (!data.haut_ecran) return;
-
-      const min = Math.floor(data.haut_ecran.temps_restant_sec / 60);
-      const sec = String(data.haut_ecran.temps_restant_sec % 60).padStart(2, "0");
-      document.getElementById("timer").innerText = `${min}:${sec}`;
-      document.getElementById("phase").innerText = data.haut_ecran.etat_partie;
-      document.getElementById("next-event").innerText = data.haut_ecran.prochain_evenement;
-
-      document.getElementById("role").innerText = `Rôle: ${data.bas_ecran.mon_role || "-"} (${data.bas_ecran.mon_statut})`;
-      document.getElementById("fugitifs").innerText = `Fugitifs libres: ${data.bas_ecran.nombre_fugitifs_libres}`;
-
-      const z = data.centre_carte.zone_jeu;
-      const couleur = z.couleur === "ORANGE" ? "#ff9800" : "#00e676";
-      if (!cercleZone) {
-        cercleZone = L.circle([z.centre.lat, z.centre.lon], { radius: z.diametre_m / 2, color: couleur, fillOpacity: 0.1 }).addTo(map);
-      } else {
-        cercleZone.setLatLng([z.centre.lat, z.centre.lon]);
-        cercleZone.setRadius(z.diametre_m / 2);
-        cercleZone.setStyle({ color: couleur });
-      }
-
-      const pos = data.centre_carte.position_personnelle;
-      if (pos) {
-        dernierePos = pos;
-        if (!marqueurJoueur) {
-          marqueurJoueur = L.marker([pos.lat, pos.lon]).addTo(map);
-          map.setView([pos.lat, pos.lon], 16);
-        } else {
-          marqueurJoueur.setLatLng([pos.lat, pos.lon]);
-        }
-      }
-
-      cerclesFugitifs.forEach(c => map.removeLayer(c));
-      cerclesFugitifs = [];
-      (data.centre_carte.positions_revelees_equipe || []).forEach(rev => {
-        const c = L.circle([rev.centre_approximatif.lat, rev.centre_approximatif.lon], {
-          radius: rev.rayon_incertitude_m,
-          color: rev.est_ancienne ? "#888" : "#f44336",
-          fillOpacity: rev.est_ancienne ? 0.1 : 0.3
-        }).bindPopup(`${rev.nom_fugitif} (${rev.est_ancienne ? "Ancienne" : "Récente"})`).addTo(map);
-        cerclesFugitifs.push(c);
-      });
-    };
-
-    function envoyerAction(obj) {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify(obj));
-      }
-    }
-
-    function rejoindre() {
-      const nom = document.getElementById("nom").value.trim();
-      const code = document.getElementById("code").value.trim().toUpperCase();
-      if (!nom || !code) return alert("Remplis ton pseudo et le code.");
-
-      envoyerAction({ action: "rejoindre", nom, code, is_admin: estPageChef });
-      document.getElementById("login-modal").style.display = "none";
-      setTimeout(() => map.invalidateSize(), 150);
-
-      if (!("geolocation" in navigator)) {
-        return alert("Ce navigateur ne supporte pas la géolocalisation.");
-      }
-
-      navigator.geolocation.watchPosition(
-        (p) => {
-          envoyerAction({
-            action: "gps",
-            lat: p.coords.latitude,
-            lon: p.coords.longitude,
-            precision: p.coords.accuracy
-          });
-        },
-        (err) => {
-          if (err.code === 1 && !alertePermissionAffichee) {
-            alertePermissionAffichee = true;
-            alert("Accès GPS refusé : touche 'AA' dans la barre Safari > Réglages du site web > Position > Autoriser.");
-          }
-          console.warn("Signal GPS en attente :", err.message);
-        },
-        { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 }
-      );
-    }
-  </script>
-</body>
-</html>
+      <button class="
