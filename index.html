@@ -16,12 +16,14 @@
     .btn-start { background: #43a047; color: white; }
     #login-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.92); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 9999; gap: 14px; padding: 20px; }
     input { padding: 12px; border-radius: 6px; border: 1px solid #444; background: #222; color: #fff; font-size: 16px; width: 240px; text-align: center; }
+    #code-info { font-size: 13px; color: #aaa; text-align: center; }
   </style>
 </head>
 <body>
 
   <div id="login-modal">
     <h2 style="margin:0;">MANHUNT</h2>
+    <div id="code-info">Récupération du code serveur...</div>
     <input id="nom" placeholder="Ton pseudo" autocomplete="off" />
     <input id="code" placeholder="Code de partie" autocomplete="off" autocapitalize="characters" />
     <button class="btn-start" onclick="rejoindre()">Rejoindre (Autoriser GPS)</button>
@@ -37,7 +39,7 @@
 
   <div id="bottom-bar">
     <div>
-      <strong id="role">Rôle: -</strong> | <span id="fugitifs">Libres: 6</span>
+      <strong id="role">Rôle: -</strong> | <span id="fugitifs">Libres: 0</span>
     </div>
     <div>
       <button class="btn-start" onclick="envoyerAction({action: 'lancer'})">Lancer (Orga)</button>
@@ -49,6 +51,19 @@
     const idJoueur = "joueur_" + Math.random().toString(36).substring(2, 9);
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${proto}//${location.host}/ws/${idJoueur}`);
+
+    // Récupère automatiquement le code actuel du serveur dès l'ouverture
+    fetch("/info-partie")
+      .then(r => r.json())
+      .then(data => {
+        if (data.code_participation) {
+          document.getElementById("code").value = data.code_participation;
+          document.getElementById("code-info").innerText = `Salon actif (${data.joueurs_inscrits} inscrit(s)) — Code : ${data.code_participation}`;
+        }
+      })
+      .catch(() => {
+        document.getElementById("code-info").innerText = "Serveur en réveil, recharge la page dans 30s.";
+      });
 
     const map = L.map("map").setView([48.2973, 4.0744], 15);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
@@ -63,18 +78,15 @@
       if (data.info) return alert(data.info);
       if (!data.haut_ecran) return;
 
-      // Haut de l'écran
       const min = Math.floor(data.haut_ecran.temps_restant_sec / 60);
       const sec = String(data.haut_ecran.temps_restant_sec % 60).padStart(2, "0");
       document.getElementById("timer").innerText = `${min}:${sec}`;
       document.getElementById("phase").innerText = data.haut_ecran.etat_partie;
       document.getElementById("next-event").innerText = data.haut_ecran.prochain_evenement;
 
-      // Bas de l'écran
       document.getElementById("role").innerText = `Rôle: ${data.bas_ecran.mon_role || "-"} (${data.bas_ecran.mon_statut})`;
       document.getElementById("fugitifs").innerText = `Libres: ${data.bas_ecran.nombre_fugitifs_libres}`;
 
-      // Zone de jeu
       const z = data.centre_carte.zone_jeu;
       const couleur = z.couleur === "ORANGE" ? "#ff9800" : "#00e676";
       if (!cercleZone) {
@@ -85,7 +97,6 @@
         cercleZone.setStyle({ color: couleur });
       }
 
-      // Position personnelle
       const pos = data.centre_carte.position_personnelle;
       if (pos) {
         if (!marqueurJoueur) {
@@ -96,7 +107,6 @@
         }
       }
 
-      // Révélations des fugitifs (visible uniquement par les chasseurs)
       cerclesFugitifs.forEach(c => map.removeLayer(c));
       cerclesFugitifs = [];
       (data.centre_carte.positions_revelees_equipe || []).forEach(rev => {
@@ -127,7 +137,6 @@
         return alert("Ce navigateur ne supporte pas la géolocalisation.");
       }
 
-      // Suivi GPS continu (optimisé pour iPad Pro Wi-Fi et smartphones)
       navigator.geolocation.watchPosition(
         (p) => {
           envoyerAction({
