@@ -14,18 +14,18 @@
     button { padding: 10px 14px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px; }
     .btn-sos { background: #e53935; color: white; }
     .btn-start { background: #43a047; color: white; }
-    #login-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.92); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 9999; gap: 14px; padding: 20px; }
-    input { padding: 12px; border-radius: 6px; border: 1px solid #444; background: #222; color: #fff; font-size: 16px; width: 240px; text-align: center; }
-    #code-info { font-size: 13px; color: #aaa; text-align: center; }
+    #login-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.94); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 9999; gap: 14px; padding: 20px; }
+    input { padding: 12px; border-radius: 6px; border: 1px solid #444; background: #222; color: #fff; font-size: 16px; width: 250px; text-align: center; }
+    #code-info { font-size: 13px; color: #aaa; text-align: center; max-width: 280px; }
   </style>
 </head>
 <body>
 
   <div id="login-modal">
-    <h2 style="margin:0;">MANHUNT</h2>
-    <div id="code-info">Récupération du code serveur...</div>
+    <h2 id="modal-title" style="margin:0;">MANHUNT</h2>
+    <div id="code-info">Entre le code donné par l'organisateur</div>
     <input id="nom" placeholder="Ton pseudo" autocomplete="off" />
-    <input id="code" placeholder="Code de partie" autocomplete="off" autocapitalize="characters" />
+    <input id="code" placeholder="Code de partie (6 lettres)" autocomplete="off" autocapitalize="characters" />
     <button class="btn-start" onclick="rejoindre()">Rejoindre (Autoriser GPS)</button>
   </div>
 
@@ -42,28 +42,32 @@
       <strong id="role">Rôle: -</strong> | <span id="fugitifs">Libres: 0</span>
     </div>
     <div>
-      <button class="btn-start" onclick="envoyerAction({action: 'lancer'})">Lancer (Orga)</button>
+      <button id="btn-lancer" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'lancer'})">Lancer (Orga)</button>
       <button class="btn-sos" onclick="envoyerAction({action: 'sos'})">SOS</button>
     </div>
   </div>
 
   <script>
     const idJoueur = "joueur_" + Math.random().toString(36).substring(2, 9);
+    const estPageChef = location.pathname === "/chef";
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${proto}//${location.host}/ws/${idJoueur}`);
 
-    // Récupère automatiquement le code actuel du serveur dès l'ouverture
-    fetch("/info-partie")
-      .then(r => r.json())
-      .then(data => {
-        if (data.code_participation) {
+    // Si on est sur le lien /chef, on affiche et pré-remplit le code automatiquement
+    if (estPageChef) {
+      document.getElementById("modal-title").innerText = "MANHUNT — ADMIN";
+      document.getElementById("code-info").innerText = "Chargement du code de partie...";
+      fetch("/info-partie-chef")
+        .then(r => r.json())
+        .then(data => {
           document.getElementById("code").value = data.code_participation;
-          document.getElementById("code-info").innerText = `Salon actif (${data.joueurs_inscrits} inscrit(s)) — Code : ${data.code_participation}`;
-        }
-      })
-      .catch(() => {
-        document.getElementById("code-info").innerText = "Serveur en réveil, recharge la page dans 30s.";
-      });
+          document.getElementById("code-info").innerText = `Code à partager aux joueurs : ${data.code_participation}`;
+          document.getElementById("code-info").style.color = "#00e676";
+        })
+        .catch(() => {
+          document.getElementById("code-info").innerText = "Serveur en réveil, recharge la page dans 30s.";
+        });
+    }
 
     const map = L.map("map").setView([48.2973, 4.0744], 15);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
@@ -75,7 +79,12 @@
 
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
-      if (data.info) return alert(data.info);
+      if (data.info) {
+        if (data.is_admin) {
+          document.getElementById("btn-lancer").style.display = "inline-block";
+        }
+        return alert(data.info);
+      }
       if (!data.haut_ecran) return;
 
       const min = Math.floor(data.haut_ecran.temps_restant_sec / 60);
@@ -130,7 +139,7 @@
       const code = document.getElementById("code").value.trim().toUpperCase();
       if (!nom || !code) return alert("Remplis ton pseudo et le code.");
 
-      envoyerAction({ action: "rejoindre", nom, code });
+      envoyerAction({ action: "rejoindre", nom, code, is_admin: estPageChef });
       document.getElementById("login-modal").style.display = "none";
 
       if (!("geolocation" in navigator)) {
