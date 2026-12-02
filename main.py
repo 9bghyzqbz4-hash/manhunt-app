@@ -1,11 +1,15 @@
 import asyncio
 import json
+import os
 from typing import Dict
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from manhunt_server import Coordonnees, PartieManhunt
 
 app = FastAPI()
+
+# Lit le code PIN depuis le coffre-fort privé de Render (invisible sur GitHub)
+CODE_PIN_ADMIN = os.environ.get("CODE_PIN_ADMIN")
 
 CENTRE_DEFAUT = Coordonnees(48.2973, 4.0744)
 POINTS_VALIDES = [
@@ -17,7 +21,6 @@ POINTS_VALIDES = [
 
 partie = PartieManhunt(centre_initial=CENTRE_DEFAUT, points_valides_carte=POINTS_VALIDES)
 connexions_actives: Dict[str, WebSocket] = {}
-admin_verrouille = False
 
 
 async def boucle_serveur():
@@ -40,19 +43,15 @@ async def demarrage():
 
 
 @app.get("/")
-async def accueil_joueurs():
+async def accueil():
     with open("index.html", "r", encoding="utf-8") as f:
         return HTMLResponse(f.read())
 
 
-@app.get("/chef")
-async def accueil_admin():
-    with open("index.html", "r", encoding="utf-8") as f:
-        return HTMLResponse(f.read())
-
-
-@app.get("/info-partie-chef")
-async def info_partie_chef():
+@app.get("/info-partie")
+async def info_partie(pin: str = ""):
+    if not CODE_PIN_ADMIN or pin != CODE_PIN_ADMIN:
+        return {"erreur": "Code PIN admin incorrect"}
     return {
         "id_partie": partie.id_partie,
         "code_participation": partie.code_participation,
@@ -72,10 +71,9 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
             action = data.get("action")
 
             if action == "rejoindre":
-                global admin_verrouille
                 try:
-                    demande_admin = bool(data.get("is_admin"))
-                    est_admin = demande_admin and not admin_verrouille
+                    pin_saisi = str(data.get("pin_admin", "")).strip()
+                    est_admin = bool(CODE_PIN_ADMIN) and (pin_saisi == CODE_PIN_ADMIN)
 
                     if len(partie.joueurs) == 0 and not est_admin:
                         raise PermissionError("Attends que l'administrateur ouvre le salon.")
@@ -88,7 +86,6 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                     )
                     if est_admin:
                         partie.organisateur_id = id_joueur
-                        admin_verrouille = True
 
                     await websocket.send_text(json.dumps({"info": msg, "is_admin": est_admin}))
                 except Exception as e:
