@@ -2,21 +2,124 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>MANHUNT</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #111; color: #fff; display: flex; flex-direction: column; height: 100vh; }
-    #top-bar { padding: 12px; background: #1e1e1e; display: flex; justify-content: space-between; font-size: 14px; border-bottom: 1px solid #333; }
-    #map { flex: 1; width: 100%; }
-    #bottom-bar { padding: 12px; background: #1e1e1e; display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
-    button { padding: 10px 14px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #111;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+    }
+    #top-bar {
+      flex-shrink: 0;
+      padding: calc(10px + env(safe-area-inset-top)) 14px 10px 14px;
+      background: #1a1a1a;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      border-bottom: 1px solid #333;
+      gap: 8px;
+    }
+    #timer {
+      font-weight: 800;
+      font-size: 16px;
+      color: #00e676;
+      font-variant-numeric: tabular-nums;
+    }
+    #phase {
+      font-weight: 600;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #next-event {
+      font-size: 12px;
+      color: #bbb;
+      text-align: right;
+    }
+    #map {
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+    }
+    #bottom-bar {
+      flex-shrink: 0;
+      padding: 10px 14px calc(12px + env(safe-area-inset-bottom)) 14px;
+      background: #1a1a1a;
+      border-top: 1px solid #333;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+    }
+    .actions-row {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+    }
+    button {
+      flex: 1;
+      padding: 12px 10px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 14px;
+      text-align: center;
+    }
     .btn-sos { background: #e53935; color: white; }
     .btn-start { background: #43a047; color: white; }
-    #login-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.94); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 9999; gap: 14px; padding: 20px; }
-    input { padding: 12px; border-radius: 6px; border: 1px solid #444; background: #222; color: #fff; font-size: 16px; width: 250px; text-align: center; }
-    #code-info { font-size: 13px; color: #aaa; text-align: center; max-width: 280px; }
+    .btn-center { background: #2c2c2c; color: #fff; border: 1px solid #444; }
+    #login-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.95);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 9999;
+      gap: 14px;
+      padding: 20px;
+    }
+    input {
+      padding: 13px;
+      border-radius: 8px;
+      border: 1px solid #444;
+      background: #222;
+      color: #fff;
+      font-size: 16px;
+      width: 260px;
+      text-align: center;
+    }
+    #code-info {
+      font-size: 13px;
+      color: #aaa;
+      text-align: center;
+      max-width: 280px;
+    }
+    #login-modal button {
+      flex: none;
+      width: 260px;
+      padding: 14px;
+    }
   </style>
 </head>
 <body>
@@ -38,11 +141,13 @@
   <div id="map"></div>
 
   <div id="bottom-bar">
-    <div>
-      <strong id="role">Rôle: -</strong> | <span id="fugitifs">Libres: 0</span>
+    <div class="status-row">
+      <strong id="role">Rôle: -</strong>
+      <span id="fugitifs">Fugitifs libres: 0</span>
     </div>
-    <div>
-      <button id="btn-lancer" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'lancer'})">Lancer (Orga)</button>
+    <div class="actions-row">
+      <button class="btn-center" onclick="recentrer()">Ma position</button>
+      <button id="btn-lancer" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'lancer'})">Lancer</button>
       <button class="btn-sos" onclick="envoyerAction({action: 'sos'})">SOS</button>
     </div>
   </div>
@@ -53,7 +158,6 @@
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${proto}//${location.host}/ws/${idJoueur}`);
 
-    // Si on est sur le lien /chef, on affiche et pré-remplit le code automatiquement
     if (estPageChef) {
       document.getElementById("modal-title").innerText = "MANHUNT — ADMIN";
       document.getElementById("code-info").innerText = "Chargement du code de partie...";
@@ -69,19 +173,26 @@
         });
     }
 
-    const map = L.map("map").setView([48.2973, 4.0744], 15);
+    const map = L.map("map", { zoomControl: false }).setView([48.2973, 4.0744], 15);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
 
     let cercleZone = null;
     let marqueurJoueur = null;
+    let dernierePos = null;
     let cerclesFugitifs = [];
     let alertePermissionAffichee = false;
+
+    function recentrer() {
+      if (dernierePos) {
+        map.setView([dernierePos.lat, dernierePos.lon], 16);
+      }
+    }
 
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
       if (data.info) {
         if (data.is_admin) {
-          document.getElementById("btn-lancer").style.display = "inline-block";
+          document.getElementById("btn-lancer").style.display = "block";
         }
         return alert(data.info);
       }
@@ -94,7 +205,7 @@
       document.getElementById("next-event").innerText = data.haut_ecran.prochain_evenement;
 
       document.getElementById("role").innerText = `Rôle: ${data.bas_ecran.mon_role || "-"} (${data.bas_ecran.mon_statut})`;
-      document.getElementById("fugitifs").innerText = `Libres: ${data.bas_ecran.nombre_fugitifs_libres}`;
+      document.getElementById("fugitifs").innerText = `Fugitifs libres: ${data.bas_ecran.nombre_fugitifs_libres}`;
 
       const z = data.centre_carte.zone_jeu;
       const couleur = z.couleur === "ORANGE" ? "#ff9800" : "#00e676";
@@ -108,6 +219,7 @@
 
       const pos = data.centre_carte.position_personnelle;
       if (pos) {
+        dernierePos = pos;
         if (!marqueurJoueur) {
           marqueurJoueur = L.marker([pos.lat, pos.lon]).addTo(map);
           map.setView([pos.lat, pos.lon], 16);
@@ -141,6 +253,7 @@
 
       envoyerAction({ action: "rejoindre", nom, code, is_admin: estPageChef });
       document.getElementById("login-modal").style.display = "none";
+      setTimeout(() => map.invalidateSize(), 150);
 
       if (!("geolocation" in navigator)) {
         return alert("Ce navigateur ne supporte pas la géolocalisation.");
