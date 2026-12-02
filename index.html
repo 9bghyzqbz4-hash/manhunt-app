@@ -7,23 +7,23 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #fff; display: flex; flex-direction: column; height: 100vh; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #111; color: #fff; display: flex; flex-direction: column; height: 100vh; }
     #top-bar { padding: 12px; background: #1e1e1e; display: flex; justify-content: space-between; font-size: 14px; border-bottom: 1px solid #333; }
     #map { flex: 1; width: 100%; }
     #bottom-bar { padding: 12px; background: #1e1e1e; display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
-    button { padding: 10px 14px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; }
+    button { padding: 10px 14px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px; }
     .btn-sos { background: #e53935; color: white; }
     .btn-start { background: #43a047; color: white; }
-    #login-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 9999; gap: 12px; }
-    input { padding: 10px; border-radius: 6px; border: 1px solid #444; background: #222; color: #fff; font-size: 16px; }
+    #login-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.92); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 9999; gap: 14px; padding: 20px; }
+    input { padding: 12px; border-radius: 6px; border: 1px solid #444; background: #222; color: #fff; font-size: 16px; width: 240px; text-align: center; }
   </style>
 </head>
 <body>
 
   <div id="login-modal">
-    <h2>MANHUNT</h2>
-    <input id="nom" placeholder="Ton pseudo" />
-    <input id="code" placeholder="Code de partie" />
+    <h2 style="margin:0;">MANHUNT</h2>
+    <input id="nom" placeholder="Ton pseudo" autocomplete="off" />
+    <input id="code" placeholder="Code de partie" autocomplete="off" autocapitalize="characters" />
     <button class="btn-start" onclick="rejoindre()">Rejoindre (Autoriser GPS)</button>
   </div>
 
@@ -37,7 +37,7 @@
 
   <div id="bottom-bar">
     <div>
-      <strong id="role">Rôle: -</strong> | <span id="fugitifs">Fugitifs: 6</span>
+      <strong id="role">Rôle: -</strong> | <span id="fugitifs">Libres: 6</span>
     </div>
     <div>
       <button class="btn-start" onclick="envoyerAction({action: 'lancer'})">Lancer (Orga)</button>
@@ -56,6 +56,7 @@
     let cercleZone = null;
     let marqueurJoueur = null;
     let cerclesFugitifs = [];
+    let alertePermissionAffichee = false;
 
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
@@ -109,22 +110,41 @@
     };
 
     function envoyerAction(obj) {
-      ws.send(JSON.stringify(obj));
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+      }
     }
 
     function rejoindre() {
-      const nom = document.getElementById("nom").value;
-      const code = document.getElementById("code").value.toUpperCase();
+      const nom = document.getElementById("nom").value.trim();
+      const code = document.getElementById("code").value.trim().toUpperCase();
       if (!nom || !code) return alert("Remplis ton pseudo et le code.");
 
       envoyerAction({ action: "rejoindre", nom, code });
       document.getElementById("login-modal").style.display = "none";
 
-      // Suivi GPS continu
+      if (!("geolocation" in navigator)) {
+        return alert("Ce navigateur ne supporte pas la géolocalisation.");
+      }
+
+      // Suivi GPS continu (optimisé pour iPad Pro Wi-Fi et smartphones)
       navigator.geolocation.watchPosition(
-        (p) => envoyerAction({ action: "gps", lat: p.coords.latitude, lon: p.coords.longitude, precision: p.coords.accuracy }),
-        (err) => alert("Erreur GPS : active la géolocalisation."),
-        { enableHighAccuracy: true, maximumAge: 2000 }
+        (p) => {
+          envoyerAction({
+            action: "gps",
+            lat: p.coords.latitude,
+            lon: p.coords.longitude,
+            precision: p.coords.accuracy
+          });
+        },
+        (err) => {
+          if (err.code === 1 && !alertePermissionAffichee) {
+            alertePermissionAffichee = true;
+            alert("Accès GPS refusé : touche 'AA' dans la barre Safari > Réglages du site web > Position > Autoriser.");
+          }
+          console.warn("Signal GPS en attente :", err.message);
+        },
+        { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 }
       );
     }
   </script>
