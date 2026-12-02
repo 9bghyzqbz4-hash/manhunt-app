@@ -8,11 +8,10 @@ from enum import Enum
 from typing import Callable, Dict, List, Optional
 
 # ==============================================================================
-# 19 & 20. PARAMÈTRES OFFICIELS & ÉLÉMENTS CONFIGURABLES AVANT VERSION DÉFINITIVE
+# PARAMÈTRES OFFICIELS & RÉPARTITION PROPORTIONNELLE (40 % CHASSEURS / 60 % FUGITIFS)
 # ==============================================================================
-TOTAL_JOUEURS = 10
-NB_CHASSEURS = 4
-NB_FUGITIFS = 6
+MIN_JOUEURS = 2
+PROPORTION_CHASSEURS = 0.4           # 40 % chasseurs, 60 % fugitifs
 
 DUREE_PREPARATION_SEC = 5 * 60       # 5 minutes d'avance pour les fugitifs
 DUREE_CHASSE_SEC = 60 * 60           # 60 minutes de chasse officielle
@@ -26,32 +25,22 @@ DELAI_RETOUR_ZONE_SEC = 60           # 1 minute individuelle pour revenir en zon
 
 @dataclass
 class ConfigJeu:
-    """
-    Section 20 : Paramètres expérimentaux isolés pour faciliter les ajustements
-    après les tests terrain sans modifier le cœur du moteur.
-    """
-    # 1. Capture numérique : distance max et obligation de confirmation du fugitif
+    """Paramètres expérimentaux isolés pour faciliter les ajustements terrain."""
     distance_max_capture_m: float = 30.0
     exiger_confirmation_fugitif: bool = True
     expiration_demande_capture_sec: float = 30.0
 
-    # 2. Précision GPS & révélations : rayon d'incertitude et filtres anti-saut GPS
     rayon_incertitude_revelation_m: float = 150.0
     marge_tolerance_zone_m: float = 10.0
     mesures_confirmatives_sortie: int = 3
     seuil_precision_gps_max_m: float = 25.0
 
-    # 3. Déplacement de la zone : "aleatoire_valide" ou "barycentre_joueurs"
     mode_selection_centre: str = "aleatoire_valide"
 
-    # 4. Joueurs déconnectés : délai max sans signal avant élimination (None = illimité)
     timeout_gps_inactif_sec: float = 20.0
-    delai_max_deconnexion_sec: Optional[float] = 300.0  # 5 min par défaut, modifiable
+    delai_max_deconnexion_sec: Optional[float] = 300.0
 
-    # 5. Réduction finale : True = reste à 100m jusqu'à 60 min ; False = réduction finale à 55 min
     maintenir_diametre_final_100m: bool = True
-
-    # 6. Pause : "organisateur_uniquement" ou "tous_les_joueurs"
     droit_pause: str = "organisateur_uniquement"
 
 
@@ -182,7 +171,7 @@ class PartieManhunt:
     """
     Autorité centrale de la partie.
     Gère le chronomètre maître, le filtrage GPS et la zone dynamique
-    indépendamment des appareils clients.
+    pour n'importe quel nombre de joueurs (ratio 40 % chasseurs / 60 % fugitifs).
     """
 
     def __init__(
@@ -209,7 +198,6 @@ class PartieManhunt:
         self.demandes_capture: Dict[str, DemandeCapture] = {}
         self.alertes_securite: List[dict] = []
 
-        # Horodatages serveur (référence unique)
         self.debut_avance_ts: Optional[float] = None
         self.debut_chasse_ts: Optional[float] = None
         self.temps_pause_cumule: float = 0.0
@@ -227,7 +215,7 @@ class PartieManhunt:
         return "".join(random.choices(string.ascii_uppercase + string.digits, k=longueur))
 
     # --------------------------------------------------------------------------
-    # NOTIFICATIONS SYNCHRONISÉES (Section 13)
+    # NOTIFICATIONS SYNCHRONISÉES
     # --------------------------------------------------------------------------
     def _notifier_joueur(self, joueur: Joueur, message: str, critique: bool = False):
         notif = Notification(
@@ -251,7 +239,7 @@ class PartieManhunt:
             self._notifier_joueur(joueur, message, critique)
 
     # --------------------------------------------------------------------------
-    # SALON, ÉQUIPES & GESTION RÉSEAU (Sections 2, 3, 14)
+    # SALON, ÉQUIPES PROPORTIONNELLES & GESTION RÉSEAU
     # --------------------------------------------------------------------------
     def rejoindre_salon(self, id_joueur: str, nom: str, code_saisi: str, consentement_gps: bool) -> str:
         if not consentement_gps:
@@ -262,22 +250,26 @@ class PartieManhunt:
             raise RuntimeError("La partie a déjà commencé.")
         if id_joueur in self.joueurs:
             raise ValueError("Ce joueur est déjà inscrit dans le salon.")
-        if len(self.joueurs) >= TOTAL_JOUEURS:
-            raise RuntimeError("Le salon est complet (10 joueurs maximum).")
 
         self.joueurs[id_joueur] = Joueur(id_joueur=id_joueur, nom=nom, consentement_gps=True)
         if self.organisateur_id is None:
             self.organisateur_id = id_joueur
-        return f"{nom} a rejoint le salon ({len(self.joueurs)}/{TOTAL_JOUEURS})."
+        return f"{nom} a rejoint le salon ({len(self.joueurs)} joueur(s) inscrit(s))."
 
-    def constituer_equipes(self, ids_chasseurs: List[str]):
+    def constituer_equipes(self, ids_chasseurs: Optional[List[str]] = None):
         if self.phase != PhaseJeu.PREPARATION:
             raise RuntimeError("Impossible de modifier les équipes une fois la partie lancée.")
-        if len(self.joueurs) != TOTAL_JOUEURS:
-            raise ValueError("Exactement 10 joueurs doivent être présents.")
-        ids_uniques = set(ids_chasseurs)
-        if len(ids_uniques) != NB_CHASSEURS or not ids_uniques.issubset(self.joueurs.keys()):
-            raise ValueError("Il faut sélectionner exactement 4 chasseurs valides.")
+        nb_total = len(self.joueurs)
+        if nb_total < MIN_JOUEURS:
+            raise ValueError(f"Il faut au moins {MIN_JOUEURS} joueurs pour lancer la partie.")
+
+        nb_chasseurs_attendu = max(1, round(nb_total * PROPORTION_CHASSEURS))
+        if ids_chasseurs is None:
+            ids_uniques = set(list(self.joueurs.keys())[:nb_chasseurs_attendu])
+        else:
+            ids_uniques = set(ids_chasseurs)
+            if len(ids_uniques) != nb_chasseurs_attendu or not ids_uniques.issubset(self.joueurs.keys()):
+                raise ValueError(f"Il faut sélectionner exactement {nb_chasseurs_attendu} chasseur(s).")
 
         for j_id, joueur in self.joueurs.items():
             joueur.role = Role.CHASSEUR if j_id in ids_uniques else Role.FUGITIF
@@ -306,7 +298,7 @@ class PartieManhunt:
             self._verifier_conditions_victoire()
 
     # --------------------------------------------------------------------------
-    # SÉCURITÉ, PAUSE & ARRÊT D'URGENCE (Sections 16 & 20)
+    # SÉCURITÉ, PAUSE & ARRÊT D'URGENCE
     # --------------------------------------------------------------------------
     def declencher_sos(self, id_joueur: str, message: str = "Aide demandée"):
         joueur = self.joueurs.get(id_joueur)
@@ -346,15 +338,15 @@ class PartieManhunt:
         self._terminer_partie(vainqueur="Aucun (Arrêt d'urgence)", motif=motif)
 
     # --------------------------------------------------------------------------
-    # LANCEMENT & TRAITEMENT GPS (Sections 4, 6, 7)
+    # LANCEMENT & TRAITEMENT GPS
     # --------------------------------------------------------------------------
     def lancer_partie(self, id_demandeur: str):
         if id_demandeur != self.organisateur_id:
             raise PermissionError("Seul l'organisateur peut lancer la partie.")
         if self.phase != PhaseJeu.PREPARATION:
             raise RuntimeError("La partie est déjà lancée.")
-        if len(self.joueurs) != TOTAL_JOUEURS or any(j.role is None for j in self.joueurs.values()):
-            raise RuntimeError("Les 10 joueurs et les équipes doivent être prêts.")
+        if len(self.joueurs) < MIN_JOUEURS or any(j.role is None for j in self.joueurs.values()):
+            raise RuntimeError("Au moins 2 joueurs et les équipes doivent être prêts.")
         if not all(j.connecte and j.gps_actif and j.position_reelle for j in self.joueurs.values()):
             raise RuntimeError("Tous les joueurs doivent avoir un GPS et une connexion actifs.")
 
@@ -374,7 +366,7 @@ class PartieManhunt:
 
         joueur.gps_actif = True
         if precision_m > self.config.seuil_precision_gps_max_m:
-            return  # Mesure trop imprécise écartée (Section 6.1)
+            return
 
         joueur.position_reelle = coords
         joueur.precision_gps_m = precision_m
@@ -388,7 +380,6 @@ class PartieManhunt:
         rayon_autorise = rayon_zone + self.config.marge_tolerance_zone_m
         distance_centre = self.zone.centre.distance_metres(joueur.position_reelle)
 
-        # Alerte de proximité (sans répétition tant que le joueur reste dans la bande tampon)
         if (rayon_zone - 25.0) <= distance_centre <= rayon_zone and joueur.statut == StatutJoueur.EN_JEU:
             if not joueur.avertissement_proximite_envoye:
                 joueur.avertissement_proximite_envoye = True
@@ -396,7 +387,6 @@ class PartieManhunt:
         elif distance_centre < (rayon_zone - 35.0):
             joueur.avertissement_proximite_envoye = False
 
-        # Franchissement de la limite extérieure
         if distance_centre > rayon_autorise:
             joueur.mesures_hors_zone_consecutives += 1
             if (
@@ -418,7 +408,7 @@ class PartieManhunt:
                 self._notifier_joueur(joueur, "Retour en zone confirmé.")
 
     # --------------------------------------------------------------------------
-    # ZONE DYNAMIQUE (Sections 5 & 20)
+    # ZONE DYNAMIQUE
     # --------------------------------------------------------------------------
     def _preparer_prochaine_zone(self, dernier_palier: bool = False):
         nouveau_diametre = (
@@ -461,7 +451,7 @@ class PartieManhunt:
                 self._preparer_prochaine_zone(dernier_palier=True)
 
     # --------------------------------------------------------------------------
-    # RÉVÉLATIONS GPS & CAPTURE NUMÉRIQUE (Sections 8, 9 & 20)
+    # RÉVÉLATIONS GPS & CAPTURE NUMÉRIQUE
     # --------------------------------------------------------------------------
     def _generer_revelations_fugitifs(self, maintenant: float):
         for rev in self.historique_revelations:
@@ -549,14 +539,13 @@ class PartieManhunt:
         self._verifier_conditions_victoire()
 
     # --------------------------------------------------------------------------
-    # BOUCLE DE TICK SERVEUR (Sections 11, 12, 18)
+    # BOUCLE DE TICK SERVEUR
     # --------------------------------------------------------------------------
     def tick(self, maintenant: Optional[float] = None):
         now = maintenant or time.time()
         if self.phase in (PhaseJeu.PREPARATION, PhaseJeu.EN_PAUSE, PhaseJeu.FIN):
             return
 
-        # Surveillance GPS inactif et déconnexions prolongées (Sections 14 & 20)
         for j in self.joueurs.values():
             if j.est_actif and j.gps_actif and (now - j.derniere_maj_gps) > self.config.timeout_gps_inactif_sec:
                 j.gps_actif = False
@@ -573,7 +562,6 @@ class PartieManhunt:
                 if self.phase == PhaseJeu.FIN:
                     return
 
-        # Phase 2 : Avance des fugitifs (5 min)
         if self.phase == PhaseJeu.AVANCE_FUGITIFS:
             ecoule_avance = (now - self.debut_avance_ts) - self.temps_pause_cumule
             if (DUREE_PREPARATION_SEC - ecoule_avance) <= 60 and not self.flags_notifications.get("avance_1min"):
@@ -587,12 +575,10 @@ class PartieManhunt:
                 self._notifier_equipe(Role.CHASSEUR, "La chasse commence !", critique=True)
                 self._notifier_equipe(Role.FUGITIF, "Les chasseurs démarrent la poursuite !", critique=True)
 
-        # Phase 3 : Chasse officielle (60 min)
         elif self.phase == PhaseJeu.CHASSE:
             ecoule_chasse = (now - self.debut_chasse_ts) - self.temps_pause_cumule
             temps_restant = DUREE_CHASSE_SEC - ecoule_chasse
 
-            # 1. Expiration du délai individuel de 60s hors zone
             for j in self.joueurs.values():
                 if j.statut == StatutJoueur.AVERTI and j.debut_avertissement_ts:
                     if (now - j.debut_avertissement_ts) >= DELAI_RETOUR_ZONE_SEC:
@@ -602,23 +588,19 @@ class PartieManhunt:
                         if self.phase == PhaseJeu.FIN:
                             return
 
-            # 2. Alerte 10 minutes restantes
             if temps_restant <= 600 and not self.flags_notifications.get("reste_10min"):
                 self.flags_notifications["reste_10min"] = True
                 self._notifier_equipe(Role.CHASSEUR, "Il reste 10 minutes.")
 
-            # 3. Fin des 60 minutes -> Victoire des fugitifs s'il en reste au moins 1 libre
             if ecoule_chasse >= DUREE_CHASSE_SEC:
                 self._verifier_conditions_victoire(temps_ecoule=True)
                 return
 
-            # 4. Révélations GPS toutes les 5 minutes de jeu effectif (5, 10, 15... 55 min)
             revelations_attendues = int(ecoule_chasse // INTERVALLE_REVELATION_SEC)
             if revelations_attendues > self.revelations_effectuees:
                 self.revelations_effectuees = revelations_attendues
                 self._generer_revelations_fugitifs(now)
 
-            # 5. Rétrécissement de la zone à 15, 30 et 45 minutes
             palier_suivant = self.paliers_zone_appliques + 1
             if palier_suivant <= 3:
                 temps_avant_reduction = (palier_suivant * INTERVALLE_REDUCTION_SEC) - ecoule_chasse
@@ -631,7 +613,6 @@ class PartieManhunt:
                     self.paliers_zone_appliques = palier_suivant
                     self._appliquer_reduction_zone()
 
-            # Option Section 20 : réduction finale à 55 min si 100m n'est pas maintenu
             if (
                 not self.config.maintenir_diametre_final_100m
                 and self.paliers_zone_appliques == 3
@@ -641,7 +622,7 @@ class PartieManhunt:
                 self._appliquer_reduction_zone()
 
     # --------------------------------------------------------------------------
-    # VICTOIRE, FIN ANTICIPÉE & INTERFACE CLIENT FILTRÉE (Sections 11, 16, 17, 18)
+    # VICTOIRE, FIN ANTICIPÉE & INTERFACE CLIENT FILTRÉE
     # --------------------------------------------------------------------------
     def _verifier_conditions_victoire(self, temps_ecoule: bool = False):
         if self.phase == PhaseJeu.FIN:
@@ -671,7 +652,6 @@ class PartieManhunt:
         self.historique_revelations.clear()
 
     def obtenir_etat_interface_joueur(self, id_joueur: str) -> dict:
-        """Retourne une vue strictement filtrée adaptée à l'écran mobile du joueur."""
         joueur = self.joueurs[id_joueur]
         now = time.time()
 
