@@ -956,4 +956,4 @@ class PartieManhunt:
                 "gagnant": self.gagnant,
                 "motif_fin": self.motif_fin,
             },
-        }
+       }
