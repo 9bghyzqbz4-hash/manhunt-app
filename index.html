@@ -5,102 +5,121 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
   <title>MANHUNT</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <style>
     :root {
       --bg: #f2f2f7; --card: #fff;
-      --glass: rgba(255,255,255,.72);
-      --text: #000; --text2: rgba(60,60,67,.6);
+      --glass: rgba(255,255,255,.78);
+      --text: #000; --text2: rgba(60,60,67,.65);
       --fill: rgba(120,120,128,.16); --sep: rgba(60,60,67,.18);
-      --blue: #007aff; --green: #34c759; --red: #ff3b30; --orange: #ff9500; --purple: #af52de;
+      --blue: #007aff; --green: #34c759; --red: #ff3b30; --orange: #ff9500; --purple: #af52de; --indigo: #5856d6;
       --shadow: 0 8px 30px rgba(0,0,0,.18);
-      --bottom-h: 160px;
+      --bottom-h: 200px;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --bg: #000; --card: #1c1c1e;
-        --glass: rgba(28,28,30,.72);
-        --text: #fff; --text2: rgba(235,235,245,.6);
+        --glass: rgba(28,28,30,.78);
+        --text: #fff; --text2: rgba(235,235,245,.65);
         --fill: rgba(120,120,128,.32); --sep: rgba(84,84,88,.6);
-        --blue: #0a84ff; --green: #30d158; --red: #ff453a; --orange: #ff9f0a; --purple: #bf5af2;
+        --blue: #0a84ff; --green: #30d158; --red: #ff453a; --orange: #ff9f0a; --purple: #bf5af2; --indigo: #5e5ce6;
         --shadow: 0 8px 30px rgba(0,0,0,.5);
       }
+    }
+    /* Mode plein soleil : contraste maximal, fonds opaques */
+    :root.soleil {
+      --bg: #fff; --card: #fff; --glass: #ffffff; --text: #000; --text2: #1c1c1e;
+      --fill: #e5e5ea; --sep: #8e8e93; --blue: #0051d4; --green: #00802b; --red: #c40000; --orange: #b35c00;
+      --purple: #7a22b0; --indigo: #3634a3; --shadow: 0 0 0 2px #000;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
       margin: 0; padding: 0; height: 100dvh; width: 100%; overflow: hidden;
       font-family: -apple-system, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
-      background: var(--bg); color: var(--text);
-      -webkit-font-smoothing: antialiased;
+      background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
     }
     .glass {
       background: var(--glass);
-      -webkit-backdrop-filter: saturate(180%) blur(24px);
-      backdrop-filter: saturate(180%) blur(24px);
+      -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px);
       box-shadow: var(--shadow);
     }
-
-    #map { position: fixed; inset: 0; z-index: 0; }
+    #map { position: fixed; inset: 0; z-index: 0; background: var(--bg); }
     .leaflet-bottom { bottom: var(--bottom-h); }
     .leaflet-control-attribution { background: var(--glass) !important; color: var(--text2) !important; border-radius: 8px; margin: 0 6px 6px 0 !important; font-size: 10px; }
     .leaflet-control-attribution a { color: var(--blue) !important; }
 
-    /* Point bleu façon Plans */
     .me { width: 18px; height: 18px; border-radius: 50%; background: var(--blue); border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(10,132,255,.5), 0 2px 6px rgba(0,0,0,.4); animation: pulse 2s infinite; }
     @keyframes pulse { 70% { box-shadow: 0 0 0 16px rgba(10,132,255,0), 0 2px 6px rgba(0,0,0,.4); } 100% { box-shadow: 0 0 0 0 rgba(10,132,255,0), 0 2px 6px rgba(0,0,0,.4); } }
+    .ally { width: 14px; height: 14px; border-radius: 50%; background: #af52de; border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
 
-    /* Barre du haut */
+    /* ---------- Haut ---------- */
     #top-wrap {
       position: fixed; z-index: 500; left: 10px; right: 10px;
       top: calc(8px + env(safe-area-inset-top));
       display: flex; flex-direction: column; gap: 8px; pointer-events: none;
     }
-    #top-bar {
-      pointer-events: auto; border-radius: 22px; padding: 10px 16px;
-      display: flex; justify-content: space-between; align-items: center; gap: 12px;
-    }
+    #top-wrap > * { pointer-events: auto; }
+    #top-bar { border-radius: 22px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
     #timer { font-size: 30px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; color: var(--green); }
-    .top-info { text-align: right; min-width: 0; }
-    #phase { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #timer.pause { color: var(--orange); }
+    #timer.fin { color: var(--text2); }
+    .top-info { text-align: right; min-width: 0; flex: 1; }
+    #phase { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #next-event { font-size: 12px; color: var(--text2); margin-top: 2px; }
-    #admin-banner {
-      display: none; align-self: center; pointer-events: auto;
-      border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 600; color: var(--green);
+    #btn-aide { flex: none; width: 36px; height: 36px; border-radius: 50%; padding: 0; font-size: 17px; background: var(--fill); color: var(--blue); }
+    #admin-banner { display: none; align-self: center; border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 600; color: var(--green); }
+    #conn-banner { display: none; align-self: center; border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 700; color: #fff; background: var(--orange); box-shadow: var(--shadow); }
+    #zone-alerte {
+      display: none; border-radius: 18px; padding: 12px 16px; font-size: 15px; font-weight: 800; text-align: center;
+      color: #fff; background: var(--red); box-shadow: var(--shadow);
     }
+    .panel { border-radius: 20px; padding: 12px 14px; max-height: 32vh; overflow-y: auto; }
+    .panel-title { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+    .panel .hint { font-size: 12px; color: var(--text2); margin-top: 8px; }
+    .roster-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 14px; border-top: .5px solid var(--sep); }
+    .roster-row:first-of-type { border-top: none; }
+    .roster-row .nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .roster-row .meta { font-size: 12px; color: var(--text2); }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #8e8e93; flex: none; }
+    .dot.ok { background: var(--green); } .dot.faible, .dot.ancien { background: var(--orange); } .dot.perdu { background: var(--red); }
 
-    /* Barre du bas */
+    /* ---------- Bas ---------- */
     #bottom-bar {
       position: fixed; z-index: 500; left: 10px; right: 10px;
       bottom: calc(10px + env(safe-area-inset-bottom));
-      border-radius: 26px; padding: 14px;
-      display: flex; flex-direction: column; gap: 10px;
+      border-radius: 26px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
     }
-    .status-row { display: flex; justify-content: space-between; align-items: center; padding: 0 4px; }
-    #role { font-size: 15px; font-weight: 600; text-transform: capitalize; }
-    #fugitifs { font-size: 13px; color: var(--text2); }
+    .role-row { display: flex; align-items: center; gap: 10px; }
+    #role-chip { flex: none; padding: 5px 12px; border-radius: 999px; font-size: 14px; font-weight: 800; color: #fff; background: #8e8e93; text-transform: uppercase; letter-spacing: .3px; }
+    #role-chip.chasseur { background: var(--red); } #role-chip.fugitif { background: var(--blue); } #role-chip.corrompu { background: var(--purple); }
+    #objectif { font-size: 12.5px; color: var(--text2); line-height: 1.3; flex: 1; }
+    .status-row { display: flex; justify-content: space-between; align-items: center; padding: 0 2px; font-size: 13px; }
+    #gps-badge { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+    #fugitifs { color: var(--text2); }
     .actions-row { display: flex; gap: 8px; width: 100%; }
-    .actions-row:empty { display: none; }
+    .actions-row:empty, .actions-row.vide { display: none; }
 
     button {
-      flex: 1; height: 46px; padding: 0 10px; border: none; border-radius: 14px;
-      font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+      flex: 1; height: 48px; padding: 0 10px; border: none; border-radius: 14px;
+      font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; color: var(--text);
       transition: transform .12s ease, opacity .12s ease;
     }
     button:active { transform: scale(.96); opacity: .8; }
+    button:disabled { opacity: .45; }
     .btn-center { background: var(--fill); color: var(--blue); }
     .btn-start { background: var(--green); color: #fff; }
     .btn-sos { background: var(--red); color: #fff; }
     .btn-capture { background: var(--purple); color: #fff; }
     .btn-reset { background: rgba(255,149,0,.18); color: var(--orange); }
-    .btn-trahir { background: #5856d6; color: #fff; }
-    .ally { width: 14px; height: 14px; border-radius: 50%; background: #af52de; border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+    .btn-trahir { background: var(--indigo); color: #fff; }
 
-    /* Connexion */
+    /* ---------- Connexion ---------- */
     #login-modal {
       position: fixed; inset: 0; z-index: 9999; background: var(--bg);
-      display: flex; flex-direction: column; justify-content: center; align-items: center;
-      padding: 24px; gap: 14px;
+      display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 24px; gap: 14px;
     }
     #login-modal h2 { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: -1px; }
     #code-info { font-size: 14px; color: var(--text2); text-align: center; max-width: 300px; }
@@ -108,30 +127,25 @@
     .group input { width: 100%; padding: 15px 16px; border: none; background: transparent; color: var(--text); font: inherit; font-size: 17px; outline: none; }
     .group input + input { border-top: .5px solid var(--sep); }
     .group input::placeholder { color: var(--text2); }
+    #pin-admin { -webkit-text-security: disc; }
     #login-modal > button { flex: none; width: 100%; max-width: 340px; height: 52px; font-size: 17px; background: var(--blue); color: #fff; margin-top: 6px; }
+    #login-modal > button.lien { background: transparent; color: var(--blue); height: 36px; font-size: 14px; font-weight: 600; margin-top: 0; }
 
-    /* Notifications */
-    #toasts {
-      position: fixed; z-index: 10000; left: 12px; right: 12px;
-      top: calc(84px + env(safe-area-inset-top));
-      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
-    }
-    .toast {
-      background: var(--glass); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px);
-      box-shadow: var(--shadow); border-radius: 18px; padding: 12px 16px; font-size: 14px; font-weight: 500;
-      animation: entre .25s ease;
-    }
-    .toast.critique { background: rgba(255,59,48,.92); color: #fff; font-weight: 600; }
+    /* ---------- Notifications ---------- */
+    #toasts { position: fixed; z-index: 10000; left: 12px; right: 12px; top: calc(96px + env(safe-area-inset-top)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+    .toast { background: var(--glass); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: var(--shadow); border-radius: 18px; padding: 12px 16px; font-size: 14px; font-weight: 500; animation: entre .25s ease; }
+    .toast.critique { background: rgba(255,59,48,.94); color: #fff; font-weight: 700; }
     @keyframes entre { from { transform: translateY(-12px); opacity: 0; } }
 
-    /* Fenêtres */
-    .overlay {
-      position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; padding: 24px;
-      background: rgba(0,0,0,.35); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-    }
-    .card { width: 100%; max-width: 300px; border-radius: 22px; padding: 22px 18px 16px; text-align: center; }
+    /* ---------- Fenêtres ---------- */
+    .overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; padding: 24px; background: rgba(0,0,0,.4); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+    .card { width: 100%; max-width: 320px; border-radius: 22px; padding: 22px 18px 16px; text-align: center; max-height: 85vh; overflow-y: auto; }
     .card h3 { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
     .card p { margin: 0 0 16px; font-size: 14px; color: var(--text2); white-space: pre-line; }
+    .card .aide { text-align: left; font-size: 13.5px; line-height: 1.4; margin-bottom: 14px; }
+    .card .aide h4 { margin: 12px 0 2px; font-size: 14px; }
+    .card .aide p { margin: 0; text-align: left; color: var(--text); }
+    .card .stack { display: flex; flex-direction: column; gap: 8px; }
   </style>
 </head>
 <body>
@@ -143,10 +157,11 @@
     <div id="code-info">Entre le code donné par l'organisateur</div>
     <div class="group">
       <input id="nom" placeholder="Ton pseudo" autocomplete="off" maxlength="20" />
-      <input id="code" placeholder="Code de partie (vide si Admin)" autocomplete="off" autocapitalize="characters" />
-      <input id="pin-admin" type="tel" inputmode="numeric" placeholder="Code PIN Admin (toi seul)" autocomplete="off" />
+      <input id="code" placeholder="Code de partie" autocomplete="off" autocapitalize="characters" maxlength="12" />
+      <input id="pin-admin" type="password" inputmode="numeric" placeholder="Code PIN organisateur" autocomplete="off" style="display:none;" />
     </div>
     <button onclick="rejoindre()">Rejoindre</button>
+    <button class="lien" id="lien-admin" onclick="basculerModeAdmin()">Je suis l'organisateur</button>
   </div>
 
   <div id="capture-modal" class="overlay">
@@ -164,7 +179,39 @@
     <div class="card glass">
       <h3>Fin de partie</h3>
       <p id="fin-texte"></p>
-      <button class="btn-center" style="width:100%;" onclick="document.getElementById('fin-modal').style.display='none'">Fermer</button>
+      <button class="btn-center" style="width:100%;" onclick="fermerModal('fin-modal')">Fermer</button>
+    </div>
+  </div>
+
+  <div id="aide-modal" class="overlay">
+    <div class="card glass">
+      <h3>Comment jouer</h3>
+      <div class="aide">
+        <h4>But du jeu</h4>
+        <p>Les <b>chasseurs</b> doivent capturer tous les <b>fugitifs</b>. Les fugitifs gagnent s'il en reste un de libre à la fin du chrono.</p>
+        <h4>La zone</h4>
+        <p>Reste dans le grand cercle. Elle rétrécit 3 fois (le prochain cercle apparaît en pointillés 2 min avant). Dehors, tu as 60 s pour revenir, sinon tu es éliminé.</p>
+        <h4>Révélations GPS</h4>
+        <p>Toutes les 5 min pendant la chasse, la position approximative des fugitifs apparaît pour les chasseurs (cercles rouges).</p>
+        <h4>Capture</h4>
+        <p>Un chasseur à moins de 30 m touche « Capturer ». Le fugitif doit confirmer sur son téléphone. Il devient alors <b>corrompu</b> en secret.</p>
+        <h4>Corrompu</h4>
+        <p>Il joue encore fugitif pour les autres, mais aide les chasseurs : « Trahir » signale ceux qui sont proches de lui (toutes les 5 min).</p>
+        <h4>Sécurité</h4>
+        <p>Le bouton SOS prévient tout le monde avec ta position. Joue prudemment : routes, voitures et propriétés privées ne font pas partie du jeu.</p>
+      </div>
+      <div class="stack">
+        <button class="btn-center" onclick="basculerSoleil()">☀️ Mode plein soleil</button>
+        <button class="btn-center" onclick="fermerModal('aide-modal')">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="admin-modal" class="overlay">
+    <div class="card glass">
+      <h3>Joueurs</h3>
+      <div class="aide" id="admin-liste"></div>
+      <button class="btn-center" style="width:100%;" onclick="fermerModal('admin-modal')">Fermer</button>
     </div>
   </div>
 
@@ -172,19 +219,31 @@
 
   <div id="top-wrap">
     <div id="top-bar" class="glass">
-      <span id="timer">00:00</span>
+      <span id="timer">0:00</span>
       <div class="top-info">
         <div id="phase">En attente</div>
         <div id="next-event">-</div>
       </div>
+      <button id="btn-aide" onclick="ouvrirModal('aide-modal')" aria-label="Aide">?</button>
     </div>
-    <div id="admin-banner" class="glass">ADMIN — Code joueurs : <span id="banner-code">-</span></div>
+    <div id="conn-banner">Reconnexion…</div>
+    <div id="zone-alerte"></div>
+    <div id="salon" class="glass panel" style="display:none;">
+      <div class="panel-title">Salon d'attente — <span id="salon-n">0</span> joueur(s)</div>
+      <div id="salon-liste"></div>
+      <div class="hint" id="salon-aide">Les rôles sont tirés au sort au lancement (≈ 40 % chasseurs). Garde l'appli ouverte et le GPS activé.</div>
+    </div>
+    <div id="admin-banner" class="glass">ORGANISATEUR — Code joueurs : <span id="banner-code">-</span></div>
   </div>
 
   <div id="bottom-bar" class="glass">
+    <div class="role-row">
+      <span id="role-chip">-</span>
+      <span id="objectif"></span>
+    </div>
     <div class="status-row">
-      <strong id="role">Rôle: -</strong>
-      <span id="fugitifs">Fugitifs libres: 0</span>
+      <span id="gps-badge"><span class="dot" id="gps-dot"></span><span id="gps-texte">GPS…</span></span>
+      <span id="fugitifs">Fugitifs libres : 0</span>
     </div>
     <div class="actions-row">
       <button class="btn-center" onclick="recentrer()">Ma position</button>
@@ -192,342 +251,425 @@
       <button id="btn-trahir" class="btn-trahir" style="display:none;" onclick="envoyerAction({action: 'trahir'})">Trahir</button>
       <button class="btn-sos" onclick="demanderSOS()">SOS</button>
     </div>
-    <div class="actions-row">
-      <button id="btn-lancer" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'lancer'})">Lancer</button>
+    <div class="actions-row" id="row-admin">
+      <button id="btn-lancer" class="btn-start" style="display:none;" onclick="lancerPartie()">Lancer</button>
       <button id="btn-pause" class="btn-reset" style="display:none;" onclick="envoyerAction({action: 'pause'})">Pause</button>
+      <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirModal('admin-modal')">Joueurs</button>
       <button id="btn-reset" class="btn-reset" style="display:none;" onclick="reinitialiserPartie()">Reset</button>
       <button id="btn-abandon" class="btn-center" style="display:none;" onclick="abandonner()">Abandon</button>
     </div>
   </div>
 
   <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id);
+
     // ------------------------------------------------------------------
-    // Identité & état global
+    // Identité (aléatoire fort, gardée sur l'appareil) & état global
     // ------------------------------------------------------------------
+    function genererId() {
+      const a = new Uint8Array(16);
+      if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
+      else for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256);
+      return "j_" + Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+    }
     let idJoueur = localStorage.getItem("manhunt_player_id");
-    if (!idJoueur) {
-      idJoueur = "joueur_" + Math.random().toString(36).substring(2, 9);
+    if (!idJoueur || !/^[A-Za-z0-9_-]{8,64}$/.test(idJoueur)) {
+      idJoueur = genererId();
       localStorage.setItem("manhunt_player_id", idJoueur);
     }
 
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    let ws = null;
-    let gpsWatchId = null;
-    let derniereCoords = null;
-    let wakeLock = null;
-    let rejoint = false;
-    let adminActif = false;
-    let captureAffichee = null;
-    let finAffichee = false;
-    let nomEnAttente = "";
-    let codeEnAttente = "";
-    let alertePermissionAffichee = false;
+    let ws = null, tentatives = 0, recoPlanifiee = false, dernierMsg = Date.now();
+    let gpsWatchId = null, dernierFix = null, wakeLock = null;
+    let rejoint = false, adminActif = false, captureAffichee = null, finAffichee = false;
+    let nomEnAttente = "", codeEnAttente = "", alertePermissionAffichee = false, modeAdmin = false;
 
-    const map = L.map("map", { zoomControl: false }).setView([48.2973, 4.0744], 15);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
-
-    const iconeMoi = L.divIcon({ className: "", html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+    const carteOK = typeof L !== "undefined";
+    let map = null;
     const VERT = "#34c759", ORANGE = "#ff9500", ROUGE = "#ff3b30";
+    let cercleZone = null, cercleProchaine = null, marqueurJoueur = null, cerclePrecision = null, dernierePos = null;
+    const cerclesRev = new Map();   // id révélation -> cercle
+    const marqueursAllies = new Map(); // nom -> marqueur
 
-    let cercleZone = null;
-    let cercleProchaine = null;
-    let marqueurJoueur = null;
-    let dernierePos = null;
-    let cerclesFugitifs = [];
+    if (carteOK) {
+      map = L.map("map", { zoomControl: false }).setView([48.2973, 4.0744], 15);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    }
+    const iconeMoi = carteOK ? L.divIcon({ className: "", html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) : null;
+    const iconeAllie = carteOK ? L.divIcon({ className: "", html: '<div class="ally"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }) : null;
 
-    // Garde les contrôles Leaflet au-dessus de la barre du bas
-    const barreBas = document.getElementById("bottom-bar");
     new ResizeObserver(() => {
-      document.documentElement.style.setProperty("--bottom-h", (barreBas.offsetHeight + 20) + "px");
-    }).observe(barreBas);
+      document.documentElement.style.setProperty("--bottom-h", ($("bottom-bar").offsetHeight + 20) + "px");
+    }).observe($("bottom-bar"));
 
-    document.getElementById("nom").value = localStorage.getItem("manhunt_nom") || "";
-    document.getElementById("code").value = localStorage.getItem("manhunt_code") || "";
+    $("nom").value = localStorage.getItem("manhunt_nom") || "";
+    $("code").value = localStorage.getItem("manhunt_code") || "";
+    if (localStorage.getItem("manhunt_soleil") === "1") document.documentElement.classList.add("soleil");
 
     // ------------------------------------------------------------------
     // Utilitaires
     // ------------------------------------------------------------------
-    function escapeHtml(s) {
-      return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-    }
-
     function afficherToast(message, critique = false) {
+      const conteneur = $("toasts");
+      while (conteneur.children.length >= 4) conteneur.firstChild.remove();
       const el = document.createElement("div");
       el.className = "toast" + (critique ? " critique" : "");
       el.textContent = message;
-      document.getElementById("toasts").appendChild(el);
+      conteneur.appendChild(el);
       if (critique && navigator.vibrate) navigator.vibrate([200, 100, 200]);
       setTimeout(() => el.remove(), critique ? 9000 : 5000);
     }
-
+    // Les pseudos viennent d'autres joueurs : toujours du texte brut, jamais du HTML
+    function noeudTexte(t) { const s = document.createElement("span"); s.textContent = t; return s; }
+    function ouvrirModal(id) { $(id).style.display = "flex"; }
+    function fermerModal(id) { $(id).style.display = "none"; }
+    function basculerSoleil() {
+      const actif = document.documentElement.classList.toggle("soleil");
+      localStorage.setItem("manhunt_soleil", actif ? "1" : "0");
+    }
+    function basculerModeAdmin() {
+      modeAdmin = !modeAdmin;
+      $("pin-admin").style.display = modeAdmin ? "block" : "none";
+      $("code").style.display = modeAdmin ? "none" : "block";
+      $("lien-admin").innerText = modeAdmin ? "Je suis un joueur" : "Je suis l'organisateur";
+      $("code-info").innerText = modeAdmin ? "Entre ton PIN organisateur pour ouvrir le salon" : "Entre le code donné par l'organisateur";
+    }
     function envoyerAction(obj) {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify(obj));
-        return true;
-      }
+      if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(obj)); return true; }
       return false;
     }
-
-    function recentrer() {
-      if (dernierePos) map.setView([dernierePos.lat, dernierePos.lon], 16);
-    }
-
-    function reinitialiserPartie() {
-      if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) envoyerAction({ action: "reset" });
-    }
-
-    function demanderSOS() {
-      if (confirm("Envoyer un SOS à tous les joueurs ?")) envoyerAction({ action: "sos" });
-    }
-
-    function abandonner() {
-      if (confirm("Abandonner la partie ?")) envoyerAction({ action: "abandon" });
-    }
-
+    function recentrer() { if (carteOK && dernierePos) map.setView([dernierePos.lat, dernierePos.lon], 16); }
+    function reinitialiserPartie() { if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) envoyerAction({ action: "reset" }); }
+    function demanderSOS() { if (confirm("Envoyer un SOS à tous les joueurs ?")) envoyerAction({ action: "sos" }); }
+    function abandonner() { if (confirm("Abandonner la partie ?")) envoyerAction({ action: "abandon" }); }
+    function lancerPartie() { if (confirm("Lancer la partie ? Plus personne ne pourra rejoindre.")) envoyerAction({ action: "lancer" }); }
     function repondreCapture(accepte) {
       if (captureAffichee) envoyerAction({ action: "confirmer_capture", id_demande: captureAffichee, accepte });
-      document.getElementById("capture-modal").style.display = "none";
+      fermerModal("capture-modal");
       captureAffichee = null;
     }
-
     function activerInterfaceAdmin(codePartie) {
-      document.getElementById("btn-reset").style.display = "block";
-      document.getElementById("admin-banner").style.display = "block";
-      if (codePartie) document.getElementById("banner-code").innerText = codePartie;
-      if (!adminActif) {
-        adminActif = true;
-        setTimeout(() => map.invalidateSize(), 100);
-      }
+      $("btn-reset").style.display = "block";
+      $("btn-joueurs").style.display = "block";
+      $("admin-banner").style.display = "block";
+      if (codePartie) $("banner-code").innerText = codePartie;
+      if (!adminActif) { adminActif = true; if (carteOK) setTimeout(() => map.invalidateSize(), 100); }
+    }
+    function sauvegarderSession(code) {
+      if (nomEnAttente) localStorage.setItem("manhunt_nom", nomEnAttente);
+      const c = code || codeEnAttente;
+      if (c) localStorage.setItem("manhunt_code", c);
+      localStorage.setItem("manhunt_session", JSON.stringify({ nom: nomEnAttente || localStorage.getItem("manhunt_nom") || "", code: c || "" }));
+    }
+    function effacerSession() { localStorage.removeItem("manhunt_session"); }
+
+    // Déplace un marqueur en douceur (sauf grand saut)
+    function deplacer(marqueur, lat, lon) {
+      const de = marqueur.getLatLng();
+      if (marqueur._anim) cancelAnimationFrame(marqueur._anim);
+      if (map.distance(de, [lat, lon]) > 300) { marqueur.setLatLng([lat, lon]); return; }
+      const t0 = performance.now(), duree = 900;
+      const pas = (t) => {
+        const k = Math.min(1, (t - t0) / duree);
+        marqueur.setLatLng([de.lat + (lat - de.lat) * k, de.lng + (lon - de.lng) * k]);
+        if (k < 1) marqueur._anim = requestAnimationFrame(pas);
+      };
+      marqueur._anim = requestAnimationFrame(pas);
     }
 
     // ------------------------------------------------------------------
-    // WebSocket
+    // WebSocket robuste (reconnexion auto + détection de connexion zombie)
     // ------------------------------------------------------------------
-    function connecterWS() {
-      ws = new WebSocket(`${proto}//${location.host}/ws/${idJoueur}`);
+    function majConnexion(ok) { $("conn-banner").style.display = ok ? "none" : "block"; }
 
-      ws.onmessage = (event) => {
+    function connecterWS() {
+      if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
+      recoPlanifiee = false;
+      try { ws = new WebSocket(`${proto}//${location.host}/ws/${idJoueur}`); } catch (e) { planifierReconnexion(); return; }
+      const socket = ws;
+      socket.onopen = () => { tentatives = 0; dernierMsg = Date.now(); majConnexion(true); autoRejoindre(); };
+      socket.onmessage = (event) => {
+        dernierMsg = Date.now();
         let data;
         try { data = JSON.parse(event.data); } catch (e) { return; }
-
         if (data.reset) {
-          localStorage.removeItem("manhunt_code");
-          alert("L'administrateur a réinitialisé la partie.");
-          location.reload();
+          effacerSession(); localStorage.removeItem("manhunt_code");
+          afficherToast("L'organisateur a réinitialisé la partie.", true);
+          setTimeout(() => location.reload(), 1200);
           return;
         }
         if (data.info !== undefined) { traiterInfo(data); return; }
         if (data.haut_ecran) afficherEtat(data);
       };
+      socket.onclose = () => { if (ws === socket) { majConnexion(false); planifierReconnexion(); } };
+      socket.onerror = () => { try { socket.close(); } catch (e) {} };
+    }
+    function planifierReconnexion() {
+      if (recoPlanifiee) return;
+      recoPlanifiee = true;
+      const delai = Math.min(8000, 800 * Math.pow(1.5, tentatives++));
+      setTimeout(connecterWS, delai);
+    }
+    // Pas de nouvelles du serveur depuis 8 s (alors qu'il en envoie 1/s) : connexion zombie, on relance
+    setInterval(() => {
+      if (rejoint && ws && ws.readyState === WebSocket.OPEN && Date.now() - dernierMsg > 8000) { try { ws.close(); } catch (e) {} }
+    }, 3000);
+    window.addEventListener("online", () => connecterWS());
 
-      ws.onclose = () => { setTimeout(connecterWS, 2000); };
+    function autoRejoindre() {
+      let s = null;
+      try { s = JSON.parse(localStorage.getItem("manhunt_session") || "null"); } catch (e) {}
+      if (s && s.nom && s.code) {
+        nomEnAttente = s.nom; codeEnAttente = s.code;
+        envoyerAction({ action: "rejoindre", nom: s.nom, code: s.code, pin_admin: "" });
+        demarrerGPS();
+      }
     }
 
     function traiterInfo(data) {
       if (data.rejoint === true) {
         rejoint = true;
-        document.getElementById("login-modal").style.display = "none";
-        setTimeout(() => map.invalidateSize(), 150);
-        if (nomEnAttente) localStorage.setItem("manhunt_nom", nomEnAttente);
-        if (codeEnAttente) localStorage.setItem("manhunt_code", codeEnAttente);
+        $("login-modal").style.display = "none";
+        if (carteOK) setTimeout(() => map.invalidateSize(), 150);
+        sauvegarderSession(data.code_partie);
         garderEcranAllume();
+        demarrerGPS();
       } else if (data.rejoint === false) {
-        document.getElementById("login-modal").style.display = "flex";
+        rejoint = false;
+        effacerSession();
+        $("login-modal").style.display = "flex";
       }
       if (data.is_admin) activerInterfaceAdmin(data.code_partie);
-      afficherToast(data.info, data.rejoint === false || String(data.info).startsWith("Erreur"));
+      afficherToast(data.info, !!data.erreur || data.rejoint === false);
+    }
+
+    // ------------------------------------------------------------------
+    // Affichage de l'état
+    // ------------------------------------------------------------------
+    const OBJECTIFS = {
+      chasseur: "Approche un fugitif à moins de 30 m puis touche « Capturer ».",
+      fugitif: "Reste libre et dans la zone jusqu'à la fin du chrono.",
+      corrompu: "Traître secret : fais comme si de rien n'était et utilise « Trahir ».",
+    };
+    const STATUTS = { en_attente: "en attente", en_jeu: "en jeu", averti: "HORS ZONE", capture: "capturé", elimine: "éliminé", deconnecte: "déconnecté", abandonne: "abandon" };
+    const GPS_LIB = { ok: "GPS ok", faible: "GPS faible", ancien: "GPS ancien", perdu: "GPS perdu", attente: "GPS en attente" };
+
+    function ligneRoster(j, detail) {
+      const row = document.createElement("div");
+      row.className = "roster-row";
+      const dot = document.createElement("span"); dot.className = "dot " + (j.connecte ? j.gps : "perdu");
+      const nom = document.createElement("span"); nom.className = "nom"; nom.textContent = j.nom + (j.organisateur ? " ★" : "");
+      const meta = document.createElement("span"); meta.className = "meta";
+      meta.textContent = !j.connecte ? "hors ligne" : (detail ? `${STATUTS[j.statut] || j.statut} · ${GPS_LIB[j.gps] || j.gps}${j.precision_m ? " ±" + j.precision_m + " m" : ""}${j.sauts_gps ? " · ⚠ " + j.sauts_gps + " saut(s)" : ""}` : (GPS_LIB[j.gps] || j.gps));
+      row.append(dot, nom, meta);
+      return row;
     }
 
     function afficherEtat(data) {
-      const haut = data.haut_ecran;
-      const bas = data.bas_ecran;
-      const phase = haut.phase_code;
+      const haut = data.haut_ecran, bas = data.bas_ecran, phase = haut.phase_code;
+      const actif = haut.phase_active_code;
 
-      const min = Math.floor(haut.temps_restant_sec / 60);
-      const sec = String(haut.temps_restant_sec % 60).padStart(2, "0");
-      document.getElementById("timer").innerText = `${min}:${sec}`;
-      document.getElementById("phase").innerText = haut.etat_partie;
-      document.getElementById("next-event").innerText = haut.prochain_evenement;
+      const min = Math.floor(haut.temps_restant_sec / 60), sec = String(haut.temps_restant_sec % 60).padStart(2, "0");
+      $("timer").innerText = `${min}:${sec}`;
+      $("timer").className = phase === "EN_PAUSE" ? "pause" : (phase === "FIN" ? "fin" : "");
+      $("phase").innerText = haut.etat_partie;
+      $("next-event").innerText = haut.prochain_evenement;
 
-      document.getElementById("role").innerText = `Rôle: ${bas.mon_role || "-"} (${bas.mon_statut})`;
-      document.getElementById("fugitifs").innerText = `Fugitifs libres: ${bas.nombre_fugitifs_libres}`;
+      // Rôle + objectif
+      const role = bas.mon_role;
+      $("role-chip").innerText = role || "En attente";
+      $("role-chip").className = role || "";
+      $("objectif").innerText = role ? `${OBJECTIFS[role] || ""}` : "Les rôles sont tirés au sort au lancement.";
+      $("fugitifs").innerText = `Fugitifs libres : ${bas.nombre_fugitifs_libres}`;
 
-      (data.notifications || []).forEach(n => afficherToast(n.message, n.critique));
+      // GPS
+      const g = bas.gps || { etat: "attente" };
+      $("gps-dot").className = "dot " + g.etat;
+      let txt = GPS_LIB[g.etat] || "GPS";
+      if (g.precision_m && (g.etat === "ok" || g.etat === "faible")) txt += ` ±${g.precision_m} m`;
+      if (bas.distance_bord_zone_m !== null && bas.distance_bord_zone_m !== undefined && !["FIN", "PREPARATION"].includes(phase)) {
+        txt += bas.distance_bord_zone_m >= 0 ? ` · bord à ${bas.distance_bord_zone_m} m` : ` · hors zone (${-bas.distance_bord_zone_m} m)`;
+      }
+      $("gps-texte").innerText = txt;
 
-      const enJeu = phase === "AVANCE_FUGITIFS" || phase === "CHASSE" || phase === "EN_PAUSE";
-      document.getElementById("btn-capture").style.display =
-        (bas.mon_role === "chasseur" && phase === "CHASSE") ? "block" : "none";
-      document.getElementById("btn-abandon").style.display = enJeu ? "block" : "none";
+      // Alerte hors zone
+      const alerte = $("zone-alerte");
+      if (bas.avertissement_restant_sec !== null && bas.avertissement_restant_sec !== undefined) {
+        alerte.style.display = "block";
+        alerte.innerText = `HORS ZONE — reviens dans ${bas.avertissement_restant_sec} s`;
+      } else alerte.style.display = "none";
 
-      const btnTrahir = document.getElementById("btn-trahir");
+      (data.notifications || []).forEach((n) => afficherToast(n.message, n.critique));
+
+      // Boutons selon rôle / phase
+      const enJeu = ["AVANCE_FUGITIFS", "CHASSE"].includes(actif);
+      const joueurActif = ["en_jeu", "averti", "deconnecte"].includes(bas.mon_statut);
+      $("btn-capture").style.display = (bas.mon_role === "chasseur" && phase === "CHASSE" && joueurActif) ? "block" : "none";
+      $("btn-abandon").style.display = (enJeu && joueurActif) ? "block" : "none";
       const corrompu = bas.mon_role === "corrompu";
-      btnTrahir.style.display = (corrompu && phase === "CHASSE") ? "block" : "none";
-      if (corrompu) btnTrahir.innerText = bas.trahison_attente_sec > 0 ? `Trahir (${bas.trahison_attente_sec}s)` : "Trahir";
-
-      if (bas.est_admin) {
-        activerInterfaceAdmin(bas.code_partie);
-        document.getElementById("btn-lancer").style.display = phase === "PREPARATION" ? "block" : "none";
-        const btnPause = document.getElementById("btn-pause");
-        btnPause.style.display = enJeu ? "block" : "none";
-        btnPause.innerText = phase === "EN_PAUSE" ? "Reprendre" : "Pause";
+      const btnTrahir = $("btn-trahir");
+      btnTrahir.style.display = (corrompu && phase === "CHASSE" && joueurActif) ? "block" : "none";
+      if (corrompu) {
+        const att = bas.trahison_attente_sec || 0;
+        btnTrahir.innerText = att > 0 ? `Trahir (${att}s)` : "Trahir";
+        btnTrahir.disabled = att > 0;
       }
 
+      // Salon (visible de tous avant le lancement)
+      const salon = $("salon");
+      if (phase === "PREPARATION" && data.salon) {
+        salon.style.display = "block";
+        $("salon-n").innerText = data.salon.length;
+        const liste = $("salon-liste"); liste.replaceChildren(...data.salon.map((j) => ligneRoster(j, false)));
+        $("salon-aide").innerText = bas.est_admin
+          ? "Attends que tout le monde soit connecté avec le GPS vert, puis touche Lancer. Les rôles sont tirés au sort."
+          : "L'organisateur va lancer la partie. Les rôles sont tirés au sort. Garde l'appli ouverte et le GPS activé.";
+      } else salon.style.display = "none";
+
+      // Organisateur
+      if (bas.est_admin) {
+        activerInterfaceAdmin(bas.code_partie);
+        $("btn-lancer").style.display = phase === "PREPARATION" ? "block" : "none";
+        const btnPause = $("btn-pause");
+        btnPause.style.display = enJeu || phase === "EN_PAUSE" ? "block" : "none";
+        btnPause.innerText = phase === "EN_PAUSE" ? "Reprendre" : "Pause";
+        if (data.admin) $("admin-liste").replaceChildren(...data.admin.map((j) => ligneRoster(j, true)));
+      }
+
+      // Capture à confirmer
       const cap = bas.capture_en_attente;
       if (cap && captureAffichee !== cap.id_demande) {
         captureAffichee = cap.id_demande;
-        document.getElementById("capture-texte").innerText = `${cap.nom_chasseur} dit t'avoir capturé. C'est vrai ?`;
-        document.getElementById("capture-modal").style.display = "flex";
+        $("capture-texte").innerText = `${cap.nom_chasseur} dit t'avoir capturé. C'est vrai ?`;
+        ouvrirModal("capture-modal");
         if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
       } else if (!cap && captureAffichee) {
-        document.getElementById("capture-modal").style.display = "none";
+        fermerModal("capture-modal");
         captureAffichee = null;
       }
 
       if (phase === "FIN" && !finAffichee) {
         finAffichee = true;
-        document.getElementById("fin-texte").innerText = `Vainqueurs : ${bas.gagnant || "-"}\n${bas.motif_fin || ""}`;
-        document.getElementById("fin-modal").style.display = "flex";
+        $("fin-texte").innerText = `Vainqueurs : ${bas.gagnant || "-"}\n${bas.motif_fin || ""}`;
+        ouvrirModal("fin-modal");
       }
 
+      if (carteOK) majCarte(data.centre_carte);
+    }
+
+    function majCarte(c) {
       // Zone actuelle
-      const z = data.centre_carte.zone_jeu;
-      const couleur = z.couleur === "ORANGE" ? ORANGE : VERT;
-      if (!cercleZone) {
-        cercleZone = L.circle([z.centre.lat, z.centre.lon], { radius: z.diametre_m / 2, color: couleur, fillOpacity: 0.08, weight: 3 }).addTo(map);
-      } else {
-        cercleZone.setLatLng([z.centre.lat, z.centre.lon]);
-        cercleZone.setRadius(z.diametre_m / 2);
-        cercleZone.setStyle({ color: couleur });
-      }
+      const z = c.zone_jeu, couleur = z.couleur === "ORANGE" ? ORANGE : VERT;
+      if (!cercleZone) cercleZone = L.circle([z.centre.lat, z.centre.lon], { radius: z.diametre_m / 2, color: couleur, fillOpacity: 0.08, weight: 3 }).addTo(map);
+      else { cercleZone.setLatLng([z.centre.lat, z.centre.lon]); cercleZone.setRadius(z.diametre_m / 2); cercleZone.setStyle({ color: couleur }); }
 
       // Prochaine zone
-      const pz = data.centre_carte.prochaine_zone;
+      const pz = c.prochaine_zone;
       if (pz) {
-        if (!cercleProchaine) {
-          cercleProchaine = L.circle([pz.centre.lat, pz.centre.lon], {
-            radius: pz.diametre_m / 2, color: "#ffffff", dashArray: "8 8", fill: false, weight: 3
-          }).addTo(map);
-        } else {
-          cercleProchaine.setLatLng([pz.centre.lat, pz.centre.lon]);
-          cercleProchaine.setRadius(pz.diametre_m / 2);
-        }
-      } else if (cercleProchaine) {
-        map.removeLayer(cercleProchaine);
-        cercleProchaine = null;
-      }
+        if (!cercleProchaine) cercleProchaine = L.circle([pz.centre.lat, pz.centre.lon], { radius: pz.diametre_m / 2, color: "#ffffff", dashArray: "8 8", fill: false, weight: 3 }).addTo(map);
+        else { cercleProchaine.setLatLng([pz.centre.lat, pz.centre.lon]); cercleProchaine.setRadius(pz.diametre_m / 2); }
+      } else if (cercleProchaine) { map.removeLayer(cercleProchaine); cercleProchaine = null; }
 
-      // Position perso
-      const pos = data.centre_carte.position_personnelle;
+      // Position perso + cercle de précision
+      const pos = c.position_personnelle;
       if (pos) {
         dernierePos = pos;
         if (!marqueurJoueur) {
-          marqueurJoueur = L.marker([pos.lat, pos.lon], { icon: iconeMoi }).addTo(map);
+          marqueurJoueur = L.marker([pos.lat, pos.lon], { icon: iconeMoi, zIndexOffset: 1000 }).addTo(map);
+          cerclePrecision = L.circle([pos.lat, pos.lon], { radius: pos.precision_m || 10, color: "#0a84ff", weight: 1, fillOpacity: 0.1, interactive: false }).addTo(map);
           map.setView([pos.lat, pos.lon], 16);
         } else {
-          marqueurJoueur.setLatLng([pos.lat, pos.lon]);
+          deplacer(marqueurJoueur, pos.lat, pos.lon);
+          cerclePrecision.setLatLng([pos.lat, pos.lon]); cerclePrecision.setRadius(pos.precision_m || 10);
         }
+      } else if (marqueurJoueur) {
+        map.removeLayer(marqueurJoueur); map.removeLayer(cerclePrecision); marqueurJoueur = null; cerclePrecision = null; dernierePos = null;
       }
 
-      // Révélations (chasseurs)
-      cerclesFugitifs.forEach(c => map.removeLayer(c));
-      cerclesFugitifs = [];
-      (data.centre_carte.positions_revelees_equipe || []).forEach(rev => {
-        const c = L.circle([rev.centre_approximatif.lat, rev.centre_approximatif.lon], {
-          radius: rev.rayon_incertitude_m,
-          color: rev.est_ancienne ? "#8e8e93" : ROUGE,
-          fillOpacity: rev.est_ancienne ? 0.1 : 0.3
-        }).bindPopup(`${escapeHtml(rev.nom_fugitif)} (${rev.est_ancienne ? "Ancienne" : "Récente"})`).addTo(map);
-        cerclesFugitifs.push(c);
+      // Révélations (mise à jour différentielle : pas de clignotement)
+      const vus = new Set();
+      (c.positions_revelees_equipe || []).forEach((rev) => {
+        vus.add(rev.id);
+        const style = { color: rev.est_ancienne ? "#8e8e93" : ROUGE, fillOpacity: rev.est_ancienne ? 0.1 : 0.3 };
+        const lib = `${rev.nom_fugitif} — ${rev.origine === "trahison" ? "signalé par un corrompu" : (rev.est_ancienne ? "ancienne" : "récente")} (il y a ${Math.floor(rev.age_s / 60)} min)`;
+        let cer = cerclesRev.get(rev.id);
+        if (!cer) {
+          cer = L.circle([rev.centre_approximatif.lat, rev.centre_approximatif.lon], { radius: rev.rayon_incertitude_m, ...style }).addTo(map);
+          cerclesRev.set(rev.id, cer);
+        } else cer.setStyle(style);
+        if (!cer.getPopup()) cer.bindPopup(noeudTexte(lib)); else cer.setPopupContent(noeudTexte(lib));
       });
+      for (const [id, cer] of cerclesRev) if (!vus.has(id)) { map.removeLayer(cer); cerclesRev.delete(id); }
 
-      // Corrompus (visibles par les chasseurs et les corrompus uniquement)
-      window.marqueursAllies = window.marqueursAllies || [];
-      window.marqueursAllies.forEach(m => map.removeLayer(m));
-      window.marqueursAllies = (data.centre_carte.corrompus_allies || []).map(a =>
-        L.marker([a.lat, a.lon], { icon: L.divIcon({ className: "", html: '<div class="ally"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }) })
-          .bindPopup(`${escapeHtml(a.nom)} (corrompu)`).addTo(map)
-      );
+      // Alliés corrompus (camp chasseur uniquement)
+      const noms = new Set();
+      (c.corrompus_allies || []).forEach((a) => {
+        noms.add(a.nom);
+        let m = marqueursAllies.get(a.nom);
+        if (!m) { m = L.marker([a.lat, a.lon], { icon: iconeAllie }).addTo(map); m.bindPopup(noeudTexte(`${a.nom} (corrompu)`)); marqueursAllies.set(a.nom, m); }
+        else deplacer(m, a.lat, a.lon);
+      });
+      for (const [nom, m] of marqueursAllies) if (!noms.has(nom)) { map.removeLayer(m); marqueursAllies.delete(nom); }
     }
 
     // ------------------------------------------------------------------
     // Connexion / GPS / écran allumé
     // ------------------------------------------------------------------
-    document.getElementById("pin-admin").addEventListener("input", (() => {
-      let timer = null;
-      return (e) => {
-        clearTimeout(timer);
-        const pin = e.target.value.trim();
-        if (pin.length < 4) return;
-        timer = setTimeout(() => {
-          fetch(`/info-partie?pin=${encodeURIComponent(pin)}`)
-            .then(r => r.json())
-            .then(data => {
-              if (data.code_participation) {
-                document.getElementById("code").value = data.code_participation;
-                document.getElementById("code-info").innerText = `Mode Admin — Code partie : ${data.code_participation}`;
-                document.getElementById("code-info").style.color = "var(--green)";
-              }
-            })
-            .catch(() => {});
-        }, 700);
-      };
-    })());
-
     function rejoindre() {
-      const nom = document.getElementById("nom").value.trim();
-      const code = document.getElementById("code").value.trim().toUpperCase();
-      const pinAdmin = document.getElementById("pin-admin").value.trim();
-      if (!nom || (!code && !pinAdmin)) return alert("Remplis ton pseudo et le code (ou ton PIN Admin).");
+      const nom = $("nom").value.trim();
+      const code = $("code").value.trim().toUpperCase();
+      const pinAdmin = modeAdmin ? $("pin-admin").value.trim() : "";
+      if (!nom || (!modeAdmin && !code) || (modeAdmin && !pinAdmin)) return alert("Remplis ton pseudo et le code (ou ton PIN organisateur).");
 
-      nomEnAttente = nom;
-      codeEnAttente = code;
-
+      nomEnAttente = nom; codeEnAttente = code;
       if (!envoyerAction({ action: "rejoindre", nom, code, pin_admin: pinAdmin })) {
         return alert("Connexion au serveur en cours, réessaie dans une seconde.");
       }
+      $("pin-admin").value = "";
       demarrerGPS();
       garderEcranAllume();
     }
 
+    function surFix(p) {
+      dernierFix = {
+        lat: p.coords.latitude, lon: p.coords.longitude, precision: p.coords.accuracy,
+        ts: p.timestamp || Date.now(),
+      };
+      envoyerGPS();
+    }
     function envoyerGPS() {
-      if (derniereCoords && (Date.now() - derniereCoords.ts) < 120000) {
-        envoyerAction({
-          action: "gps",
-          lat: derniereCoords.lat,
-          lon: derniereCoords.lon,
-          precision: derniereCoords.precision
-        });
+      if (!rejoint || !dernierFix) return;
+      const age = Math.max(0, (Date.now() - dernierFix.ts) / 1000);
+      if (age > 120) return; // trop vieux : on laisse le serveur constater la perte de signal
+      envoyerAction({
+        action: "gps", lat: dernierFix.lat, lon: dernierFix.lon, precision: dernierFix.precision,
+        age: Math.round(age * 10) / 10, fix_id: dernierFix.ts,
+      });
+    }
+    function erreurGPS(err) {
+      if (err.code === 1 && !alertePermissionAffichee) {
+        alertePermissionAffichee = true;
+        alert("Accès GPS refusé : touche 'AA' dans la barre Safari > Réglages du site web > Position > Autoriser.");
       }
     }
-
     function demarrerGPS() {
-      if (!("geolocation" in navigator)) {
-        return alert("Ce navigateur ne supporte pas la géolocalisation.");
-      }
+      if (!("geolocation" in navigator)) return alert("Ce navigateur ne supporte pas la géolocalisation.");
+      if (!window.isSecureContext && location.hostname !== "localhost") afficherToast("Le GPS exige une connexion HTTPS.", true);
       if (gpsWatchId !== null) return;
-
-      gpsWatchId = navigator.geolocation.watchPosition(
-        (p) => {
-          derniereCoords = {
-            lat: p.coords.latitude,
-            lon: p.coords.longitude,
-            precision: p.coords.accuracy,
-            ts: Date.now()
-          };
-          envoyerGPS();
-        },
-        (err) => {
-          if (err.code === 1 && !alertePermissionAffichee) {
-            alertePermissionAffichee = true;
-            alert("Accès GPS refusé : touche 'AA' dans la barre Safari > Réglages du site web > Position > Autoriser.");
-          }
-        },
-        { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
-      );
+      gpsWatchId = navigator.geolocation.watchPosition(surFix, erreurGPS, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    }
+    function redemarrerGPS() {
+      if (gpsWatchId !== null) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
+      demarrerGPS();
     }
 
-    // Renvoie la dernière position toutes les 5 s même sans nouveau fix (sinon "GPS perdu" à l'arrêt)
+    // Signe de vie toutes les 5 s (le serveur ignore les doublons de fix)
     setInterval(envoyerGPS, 5000);
+    // Filet de sécurité : certains navigateurs n'émettent plus rien à l'arrêt
+    setInterval(() => {
+      if (rejoint && "geolocation" in navigator) navigator.geolocation.getCurrentPosition(surFix, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+    }, 15000);
 
     async function garderEcranAllume() {
       try {
@@ -538,7 +680,9 @@
       } catch (e) {}
     }
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && rejoint) garderEcranAllume();
+      if (document.visibilityState !== "visible") return;
+      connecterWS();
+      if (rejoint) { garderEcranAllume(); redemarrerGPS(); }
     });
 
     connecterWS();
