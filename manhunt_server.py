@@ -33,7 +33,6 @@ class ConfigJeu:
     rayon_incertitude_revelation_m: float = 150.0
     marge_tolerance_zone_m: float = 10.0
     mesures_confirmatives_sortie: int = 3
-    # 25 m était trop strict avec un GPS de téléphone : on passe à 50 m
     seuil_precision_gps_max_m: float = 50.0
 
     mode_selection_centre: str = "aleatoire_valide"
@@ -43,6 +42,12 @@ class ConfigJeu:
 
     maintenir_diametre_final_100m: bool = True
     droit_pause: str = "organisateur_uniquement"
+
+    # "corrompu" : le fugitif capturé devient un traître secret ; "elimine" : ancien comportement
+    mode_capture: str = "corrompu"
+    portee_trahison_m: float = 200.0
+    rayon_revelation_trahison_m: float = 50.0
+    cooldown_trahison_sec: float = 300.0
 
 
 # ==============================================================================
@@ -153,6 +158,9 @@ class Joueur:
     notifications: List[Notification] = field(default_factory=list)
     nb_notifs_envoyees: int = 0
 
+    corrompu: bool = False
+    derniere_trahison_ts: float = 0.0
+
     @property
     def est_actif(self) -> bool:
         return self.statut in (StatutJoueur.EN_JEU, StatutJoueur.AVERTI, StatutJoueur.DECONNECTE)
@@ -241,8 +249,13 @@ class PartieManhunt:
         self._log(f"[{etiquette} -> {joueur.nom}] {message}")
 
     def _notifier_equipe(self, role: Role, message: str, critique: bool = False):
+        """Camp chasseur = chasseurs + corrompus. Camp fugitif = fugitifs non corrompus."""
         for joueur in self.joueurs.values():
-            if joueur.role == role:
+            if role == Role.CHASSEUR:
+                cible = joueur.role == Role.CHASSEUR or joueur.corrompu
+            else:
+                cible = joueur.role == Role.FUGITIF and not joueur.corrompu
+            if cible:
                 self._notifier_joueur(joueur, message, critique)
 
     def _notifier_tous(self, message: str, critique: bool = False):
@@ -290,7 +303,6 @@ class PartieManhunt:
 
         nb_chasseurs_attendu = max(1, round(nb_total * PROPORTION_CHASSEURS))
         if ids_chasseurs is None:
-            # Tirage vraiment aléatoire (avant : toujours les premiers inscrits, donc l'admin)
             ids_uniques = set(random.sample(list(self.joueurs.keys()), nb_chasseurs_attendu))
         else:
             ids_uniques = set(ids_chasseurs)
@@ -310,7 +322,6 @@ class PartieManhunt:
             joueur.statut_avant_deconnexion = joueur.statut
             joueur.statut = StatutJoueur.DECONNECTE
         elif joueur.statut == StatutJoueur.EN_ATTENTE:
-            # Joueur parti du salon avant le lancement
             joueur.connecte = False
             joueur.gps_actif = False
 
@@ -370,7 +381,6 @@ class PartieManhunt:
             self.temps_pause_cumule += duree
             self.debut_pause_ts = None
             self.phase = self.phase_avant_pause
-            # Les chronos individuels ne doivent pas tourner pendant la pause
             for j in self.joueurs.values():
                 if j.debut_avertissement_ts:
                     j.debut_avertissement_ts += duree
@@ -392,7 +402,6 @@ class PartieManhunt:
         if self.phase != PhaseJeu.PREPARATION:
             raise RuntimeError("La partie est déjà lancée.")
 
-        # Les joueurs partis du salon sont retirés (sinon joueurs fantômes)
         for jid in [jid for jid, j in self.joueurs.items() if not j.connecte and jid != self.organisateur_id]:
             del self.joueurs[jid]
 
@@ -403,10 +412,8 @@ class PartieManhunt:
         if sans_gps:
             raise RuntimeError("GPS pas prêt pour : " + ", ".join(sans_gps))
 
-        # Les équipes ne sont tirées qu'une fois toutes les vérifications passées
         self.constituer_equipes()
 
-        # Centre la zone de 800m sur la position moyenne des joueurs au moment du lancement
         positions = [j.position_reelle for j in self.joueurs.values() if j.position_reelle]
         centre_joueurs = Coordonnees(
             lat=sum(p.lat for p in positions) / len(positions),
@@ -429,7 +436,6 @@ class PartieManhunt:
         if not joueur or not joueur.consentement_gps:
             return
 
-        # Le signal est vivant même si la précision est mauvaise (évite les faux "GPS perdu")
         joueur.gps_actif = True
         joueur.derniere_maj_gps = time.time()
         if precision_m > self.config.seuil_precision_gps_max_m:
@@ -438,7 +444,6 @@ class PartieManhunt:
         joueur.position_reelle = coords
         joueur.precision_gps_m = precision_m
 
-        # En phase de préparation, le cercle suit la position des joueurs en direct
         if self.phase == PhaseJeu.PREPARATION:
             positions = [j.position_reelle for j in self.joueurs.values() if j.position_reelle]
             if positions:
@@ -491,7 +496,6 @@ class PartieManhunt:
             if not (dernier_palier and not self.config.maintenir_diametre_final_100m)
             else 50.0
         )
-        # La nouvelle zone doit rester entièrement incluse dans l'ancienne
         distance_max_centre = max(0.0, (self.zone.diametre / 2.0) - (nouveau_diametre / 2.0))
 
         candidats = [
@@ -501,7 +505,6 @@ class PartieManhunt:
 
         self.zone.prochain_diametre = nouveau_diametre
         if not candidats:
-            # Avant : la zone ne bougeait pas. Maintenant on tire un centre valide autour de la zone actuelle.
             if distance_max_centre > 0:
                 self.zone.prochain_centre = self.zone.centre.decaler_aleatoirement(distance_max_centre / 0.75)
             else:
@@ -538,7 +541,7 @@ class PartieManhunt:
             rev.est_ancienne = True
 
         for j in self.joueurs.values():
-            if j.role == Role.FUGITIF and j.est_actif and j.position_reelle:
+            if j.role == Role.FUGITIF and j.est_actif and not j.corrompu and j.position_reelle:
                 pos_approx = j.position_reelle.decaler_aleatoirement(
                     self.config.rayon_incertitude_revelation_m
                 )
@@ -569,7 +572,7 @@ class PartieManhunt:
 
         if not chasseur or chasseur.role != Role.CHASSEUR or not chasseur.est_actif:
             raise ValueError("Chasseur invalide.")
-        if not fugitif or fugitif.role != Role.FUGITIF or not fugitif.est_actif:
+        if not fugitif or fugitif.role != Role.FUGITIF or not fugitif.est_actif or fugitif.corrompu:
             raise ValueError("Fugitif invalide.")
         if not chasseur.position_reelle or not fugitif.position_reelle:
             raise RuntimeError("Positions GPS indisponibles.")
@@ -624,7 +627,7 @@ class PartieManhunt:
 
         meilleur: Optional[Tuple[float, Joueur]] = None
         for f in self.joueurs.values():
-            if f.role == Role.FUGITIF and f.est_actif and f.position_reelle:
+            if f.role == Role.FUGITIF and f.est_actif and not f.corrompu and f.position_reelle:
                 d = chasseur.position_reelle.distance_metres(f.position_reelle)
                 marge = chasseur.precision_gps_m + f.precision_gps_m
                 if d <= self.config.distance_max_capture_m + marge:
@@ -657,12 +660,75 @@ class PartieManhunt:
                 self._notifier_joueur(chasseur, "Capture contestée par le fugitif.")
 
     def _finaliser_capture(self, fugitif: Joueur):
-        if not fugitif.est_actif:
+        if not fugitif.est_actif or fugitif.role != Role.FUGITIF or fugitif.corrompu:
             return
-        fugitif.statut = StatutJoueur.CAPTURE
-        self._notifier_joueur(fugitif, "Vous avez été capturé.", critique=True)
-        self._notifier_equipe(Role.CHASSEUR, f"Un fugitif a été capturé ({fugitif.nom}).")
+
+        if self.config.mode_capture == "corrompu":
+            # On prévient le camp chasseur AVANT de poser le flag (le corrompu a son propre message)
+            self._notifier_equipe(
+                Role.CHASSEUR,
+                f"{fugitif.nom} est passé de votre côté en secret. Ne le trahissez pas !",
+                critique=True,
+            )
+            fugitif.corrompu = True
+            fugitif.derniere_trahison_ts = 0.0
+            self._notifier_joueur(
+                fugitif,
+                "Capturé ! En secret, tu passes du côté des chasseurs. Les fugitifs ne le savent pas : "
+                "garde ton rôle et utilise le bouton « Trahir ».",
+                critique=True,
+            )
+        else:
+            fugitif.statut = StatutJoueur.CAPTURE
+            self._notifier_joueur(fugitif, "Vous avez été capturé.", critique=True)
+            self._notifier_equipe(Role.CHASSEUR, f"Un fugitif a été capturé ({fugitif.nom}).")
         self._verifier_conditions_victoire()
+
+    def trahir(self, id_joueur: str) -> str:
+        """Le corrompu signale aux chasseurs les fugitifs proches de lui (avec cooldown)."""
+        if self.phase != PhaseJeu.CHASSE:
+            raise RuntimeError("Trahison possible uniquement pendant la chasse.")
+        j = self.joueurs.get(id_joueur)
+        if not j or not j.corrompu or not j.est_actif:
+            raise ValueError("Tu n'es pas corrompu.")
+        if not j.position_reelle:
+            raise RuntimeError("Position GPS indisponible.")
+
+        now = time.time()
+        attente = j.derniere_trahison_ts + self.config.cooldown_trahison_sec - now
+        if attente > 0:
+            raise RuntimeError(f"Trahison disponible dans {int(attente) + 1}s.")
+
+        cibles = [
+            f for f in self.joueurs.values()
+            if f.role == Role.FUGITIF and f.est_actif and not f.corrompu and f.position_reelle
+            and j.position_reelle.distance_metres(f.position_reelle) <= self.config.portee_trahison_m
+        ]
+        if not cibles:
+            raise ValueError(f"Aucun fugitif dans un rayon de {int(self.config.portee_trahison_m)} m.")
+
+        rayon = self.config.rayon_revelation_trahison_m
+        for f in cibles:
+            self.historique_revelations.append(
+                RevelationGPS(
+                    id_fugitif=f.id_joueur,
+                    nom_fugitif=f.nom,
+                    centre_approximatif=f.position_reelle.decaler_aleatoirement(rayon),
+                    rayon_incertitude_m=rayon,
+                    heure_revelation=now,
+                    heure_derniere_position=f.derniere_maj_gps,
+                    precision_gps_m=f.precision_gps_m,
+                    gps_disponible=True,
+                    est_ancienne=False,
+                )
+            )
+        j.derniere_trahison_ts = now
+        self._notifier_equipe(
+            Role.CHASSEUR,
+            f"Un corrompu vous signale {len(cibles)} fugitif(s) à proximité !",
+            critique=True,
+        )
+        return f"Trahison envoyée : {len(cibles)} fugitif(s) signalé(s)."
 
     # --------------------------------------------------------------------------
     # BOUCLE DE TICK SERVEUR
@@ -688,8 +754,6 @@ class PartieManhunt:
                 if self.phase == PhaseJeu.FIN:
                     return
 
-            # Élimination hors zone : valable aussi pendant la phase d'avance
-            # (avant, elle n'était vérifiée qu'en phase de chasse)
             if j.statut == StatutJoueur.AVERTI and j.debut_avertissement_ts:
                 if (now - j.debut_avertissement_ts) >= DELAI_RETOUR_ZONE_SEC:
                     j.statut = StatutJoueur.ELIMINE
@@ -756,11 +820,11 @@ class PartieManhunt:
             return
         fugitifs_libres = [
             j for j in self.joueurs.values()
-            if j.role == Role.FUGITIF and j.est_actif
+            if j.role == Role.FUGITIF and j.est_actif and not j.corrompu
         ]
         chasseurs_actifs = [
             j for j in self.joueurs.values()
-            if j.role == Role.CHASSEUR and j.est_actif
+            if (j.role == Role.CHASSEUR or j.corrompu) and j.est_actif
         ]
         if not fugitifs_libres:
             self._terminer_partie(
@@ -782,7 +846,9 @@ class PartieManhunt:
         self.phase = PhaseJeu.FIN
         self.gagnant = vainqueur
         self.motif_fin = motif
-        self._notifier_tous(f"Fin de partie — Vainqueurs : {vainqueur} ({motif})", critique=True)
+        corrompus = [j.nom for j in self.joueurs.values() if j.corrompu]
+        revelation = f" Corrompu(s) : {', '.join(corrompus)}." if corrompus else ""
+        self._notifier_tous(f"Fin de partie — Vainqueurs : {vainqueur} ({motif}){revelation}", critique=True)
         for j in self.joueurs.values():
             j.position_reelle = None
         self.historique_revelations.clear()
@@ -813,13 +879,32 @@ class PartieManhunt:
                 prochaine_rev = max(0, int(INTERVALLE_REVELATION_SEC - (ecoule % INTERVALLE_REVELATION_SEC)))
                 prochain_evenement = f"Prochaine révélation GPS dans {prochaine_rev}s"
 
-        fugitifs_libres = sum(
+        camp_chasseur = joueur.role == Role.CHASSEUR or joueur.corrompu
+        vrais_libres = sum(
+            1 for j in self.joueurs.values()
+            if j.role == Role.FUGITIF and j.est_actif and not j.corrompu
+        )
+        apparents = sum(
             1 for j in self.joueurs.values() if j.role == Role.FUGITIF and j.est_actif
         )
+        # Les fugitifs ne doivent pas voir le compteur baisser quand un corrompu apparaît
+        fugitifs_libres = vrais_libres if camp_chasseur else apparents
 
-        # Demande de capture à confirmer (côté fugitif)
+        trahison_attente = None
+        if joueur.corrompu:
+            reste = joueur.derniere_trahison_ts + self.config.cooldown_trahison_sec - now
+            trahison_attente = int(reste) + 1 if reste > 0 else 0
+
+        allies_corrompus = []
+        if camp_chasseur:
+            allies_corrompus = [
+                {"nom": c.nom, "lat": c.position_reelle.lat, "lon": c.position_reelle.lon}
+                for c in self.joueurs.values()
+                if c.corrompu and c.est_actif and c.position_reelle and c.id_joueur != id_joueur
+            ]
+
         capture_en_attente = None
-        if joueur.role == Role.FUGITIF:
+        if joueur.role == Role.FUGITIF and not joueur.corrompu:
             for d in self.demandes_capture.values():
                 if (
                     d.id_fugitif == id_joueur
@@ -834,7 +919,6 @@ class PartieManhunt:
                     }
                     break
 
-        # Aperçu de la prochaine zone quand elle est annoncée (orange)
         prochaine_zone = None
         if self.zone.couleur == "ORANGE" and self.zone.prochain_centre and self.zone.prochain_diametre:
             prochaine_zone = {
@@ -857,15 +941,17 @@ class PartieManhunt:
                     "couleur": self.zone.couleur,
                 },
                 "prochaine_zone": prochaine_zone,
+                "corrompus_allies": allies_corrompus,
                 "positions_revelees_equipe": (
-                    self.historique_revelations if joueur.role == Role.CHASSEUR else []
+                    self.historique_revelations if camp_chasseur else []
                 ),
             },
             "bas_ecran": {
-                "mon_role": joueur.role.value if joueur.role else None,
+                "mon_role": "corrompu" if joueur.corrompu else (joueur.role.value if joueur.role else None),
                 "mon_statut": joueur.statut.value,
                 "nombre_fugitifs_libres": fugitifs_libres,
                 "bouton_sos_actif": True,
+                "trahison_attente_sec": trahison_attente,
                 "capture_en_attente": capture_en_attente,
                 "gagnant": self.gagnant,
                 "motif_fin": self.motif_fin,
