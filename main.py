@@ -245,6 +245,10 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                 elif action == "capture":
                     msg = partie.capturer_plus_proche(id_joueur)
                     await websocket.send_text(json.dumps({"info": msg}))
+                    
+                elif action == "trahir":
+                    msg = partie.trahir(id_joueur)
+                    await websocket.send_text(json.dumps({"info": msg}))
 
                 elif action == "confirmer_capture":
                     partie.confirmer_capture_fugitif(
