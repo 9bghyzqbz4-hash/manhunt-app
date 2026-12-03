@@ -438,6 +438,14 @@
         }).bindPopup(`${escapeHtml(rev.nom_fugitif)} (${rev.est_ancienne ? "Ancienne" : "Récente"})`).addTo(map);
         cerclesFugitifs.push(c);
       });
+      
+      // Corrompus (visibles par les chasseurs et les corrompus uniquement)
+      window.marqueursAllies = window.marqueursAllies || [];
+      window.marqueursAllies.forEach(m => map.removeLayer(m));
+      window.marqueursAllies = (data.centre_carte.corrompus_allies || []).map(a =>
+        L.marker([a.lat, a.lon], { icon: L.divIcon({ className: "", html: '<div class="ally"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }) })
+          .bindPopup(`${escapeHtml(a.nom)} (corrompu)`).addTo(map)
+      );
     }
 
     // ------------------------------------------------------------------
