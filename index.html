@@ -49,6 +49,16 @@
       color: #bbb;
       text-align: right;
     }
+    #admin-banner {
+      display: none;
+      background: #1b3a26;
+      color: #00e676;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-bottom: 1px solid #2e6b43;
+    }
     #map {
       flex: 1 1 auto;
       min-height: 0;
@@ -76,16 +86,17 @@
     }
     button {
       flex: 1;
-      padding: 12px 10px;
+      padding: 12px 8px;
       border: none;
       border-radius: 8px;
       font-weight: 700;
       cursor: pointer;
-      font-size: 14px;
+      font-size: 13px;
       text-align: center;
     }
     .btn-sos { background: #e53935; color: white; }
     .btn-start { background: #43a047; color: white; }
+    .btn-reset { background: #fb8c00; color: white; }
     .btn-center { background: #2c2c2c; color: #fff; border: 1px solid #444; }
     #login-modal {
       position: fixed;
@@ -128,7 +139,7 @@
     <h2 style="margin:0;">MANHUNT</h2>
     <div id="code-info">Entre le code donné par l'organisateur</div>
     <input id="nom" placeholder="Ton pseudo" autocomplete="off" />
-    <input id="code" placeholder="Code de partie (laisser vide si Chef)" autocomplete="off" autocapitalize="characters" />
+    <input id="code" placeholder="Code de partie (vide si Admin)" autocomplete="off" autocapitalize="characters" />
     <input id="pin-admin" type="tel" inputmode="numeric" placeholder="Code PIN Admin (toi seul)" autocomplete="off" />
     <button class="btn-start" onclick="rejoindre()">Rejoindre (Autoriser GPS)</button>
   </div>
@@ -138,6 +149,7 @@
     <span id="phase">En attente</span>
     <span id="next-event">-</span>
   </div>
+  <div id="admin-banner">ADMIN — Code joueurs : <span id="banner-code">-</span></div>
 
   <div id="map"></div>
 
@@ -149,14 +161,105 @@
     <div class="actions-row">
       <button class="btn-center" onclick="recentrer()">Ma position</button>
       <button id="btn-lancer" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'lancer'})">Lancer</button>
+      <button id="btn-reset" class="btn-reset" style="display:none;" onclick="reinitialiserPartie()">Reset</button>
       <button class="btn-sos" onclick="envoyerAction({action: 'sos'})">SOS</button>
     </div>
   </div>
 
   <script>
-    const idJoueur = "joueur_" + Math.random().toString(36).substring(2, 9);
+    let idJoueur = localStorage.getItem("manhunt_player_id");
+    if (!idJoueur) {
+      idJoueur = "joueur_" + Math.random().toString(36).substring(2, 9);
+      localStorage.setItem("manhunt_player_id", idJoueur);
+    }
+
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${location.host}/ws/${idJoueur}`);
+    let ws = null;
+    let gpsWatchId = null;
+
+    function connecterWS() {
+      ws = new WebSocket(`${proto}//${location.host}/ws/${idJoueur}`);
+
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+
+        if (data.reset) {
+          alert("L'administrateur a réinitialisé la partie.");
+          location.reload();
+          return;
+        }
+
+        if (data.info) {
+          if (data.is_admin) {
+            activerInterfaceAdmin(data.code_partie);
+          }
+          return alert(data.info);
+        }
+        if (!data.haut_ecran) return;
+
+        const min = Math.floor(data.haut_ecran.temps_restant_sec / 60);
+        const sec = String(data.haut_ecran.temps_restant_sec % 60).padStart(2, "0");
+        document.getElementById("timer").innerText = `${min}:${sec}`;
+        document.getElementById("phase").innerText = data.haut_ecran.etat_partie;
+        document.getElementById("next-event").innerText = data.haut_ecran.prochain_evenement;
+
+        document.getElementById("role").innerText = `Rôle: ${data.bas_ecran.mon_role || "-"} (${data.bas_ecran.mon_statut})`;
+        document.getElementById("fugitifs").innerText = `Fugitifs libres: ${data.bas_ecran.nombre_fugitifs_libres}`;
+
+        if (data.bas_ecran.est_admin) {
+          activerInterfaceAdmin(data.bas_ecran.code_partie);
+          const enPreparation = data.haut_ecran.etat_partie.includes("Préparation");
+          document.getElementById("btn-lancer").style.display = enPreparation ? "block" : "none";
+        }
+
+        const z = data.centre_carte.zone_jeu;
+        const couleur = z.couleur === "ORANGE" ? "#ff9800" : "#00e676";
+        if (!cercleZone) {
+          cercleZone = L.circle([z.centre.lat, z.centre.lon], { radius: z.diametre_m / 2, color: couleur, fillOpacity: 0.1 }).addTo(map);
+        } else {
+          cercleZone.setLatLng([z.centre.lat, z.centre.lon]);
+          cercleZone.setRadius(z.diametre_m / 2);
+          cercleZone.setStyle({ color: couleur });
+        }
+
+        const pos = data.centre_carte.position_personnelle;
+        if (pos) {
+          dernierePos = pos;
+          if (!marqueurJoueur) {
+            marqueurJoueur = L.marker([pos.lat, pos.lon]).addTo(map);
+            map.setView([pos.lat, pos.lon], 16);
+          } else {
+            marqueurJoueur.setLatLng([pos.lat, pos.lon]);
+          }
+        }
+
+        cerclesFugitifs.forEach(c => map.removeLayer(c));
+        cerclesFugitifs = [];
+        (data.centre_carte.positions_revelees_equipe || []).forEach(rev => {
+          const c = L.circle([rev.centre_approximatif.lat, rev.centre_approximatif.lon], {
+            radius: rev.rayon_incertitude_m,
+            color: rev.est_ancienne ? "#888" : "#f44336",
+            fillOpacity: rev.est_ancienne ? 0.1 : 0.3
+          }).bindPopup(`${rev.nom_fugitif} (${rev.est_ancienne ? "Ancienne" : "Récente"})`).addTo(map);
+          cerclesFugitifs.push(c);
+        });
+      };
+
+      ws.onclose = () => {
+        setTimeout(connecterWS, 2000);
+      };
+    }
+
+    connecterWS();
+
+    function activerInterfaceAdmin(codePartie) {
+      document.getElementById("btn-reset").style.display = "block";
+      document.getElementById("admin-banner").style.display = "block";
+      if (codePartie) {
+        document.getElementById("banner-code").innerText = codePartie;
+      }
+      setTimeout(() => map.invalidateSize(), 100);
+    }
 
     document.getElementById("pin-admin").addEventListener("input", (e) => {
       const pin = e.target.value.trim();
@@ -189,61 +292,15 @@
       }
     }
 
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.info) {
-        if (data.is_admin) {
-          document.getElementById("btn-lancer").style.display = "block";
-        }
-        return alert(data.info);
-      }
-      if (!data.haut_ecran) return;
-
-      const min = Math.floor(data.haut_ecran.temps_restant_sec / 60);
-      const sec = String(data.haut_ecran.temps_restant_sec % 60).padStart(2, "0");
-      document.getElementById("timer").innerText = `${min}:${sec}`;
-      document.getElementById("phase").innerText = data.haut_ecran.etat_partie;
-      document.getElementById("next-event").innerText = data.haut_ecran.prochain_evenement;
-
-      document.getElementById("role").innerText = `Rôle: ${data.bas_ecran.mon_role || "-"} (${data.bas_ecran.mon_statut})`;
-      document.getElementById("fugitifs").innerText = `Fugitifs libres: ${data.bas_ecran.nombre_fugitifs_libres}`;
-
-      const z = data.centre_carte.zone_jeu;
-      const couleur = z.couleur === "ORANGE" ? "#ff9800" : "#00e676";
-      if (!cercleZone) {
-        cercleZone = L.circle([z.centre.lat, z.centre.lon], { radius: z.diametre_m / 2, color: couleur, fillOpacity: 0.1 }).addTo(map);
-      } else {
-        cercleZone.setLatLng([z.centre.lat, z.centre.lon]);
-        cercleZone.setRadius(z.diametre_m / 2);
-        cercleZone.setStyle({ color: couleur });
-      }
-
-      const pos = data.centre_carte.position_personnelle;
-      if (pos) {
-        dernierePos = pos;
-        if (!marqueurJoueur) {
-          marqueurJoueur = L.marker([pos.lat, pos.lon]).addTo(map);
-          map.setView([pos.lat, pos.lon], 16);
-        } else {
-          marqueurJoueur.setLatLng([pos.lat, pos.lon]);
-        }
-      }
-
-      cerclesFugitifs.forEach(c => map.removeLayer(c));
-      cerclesFugitifs = [];
-      (data.centre_carte.positions_revelees_equipe || []).forEach(rev => {
-        const c = L.circle([rev.centre_approximatif.lat, rev.centre_approximatif.lon], {
-          radius: rev.rayon_incertitude_m,
-          color: rev.est_ancienne ? "#888" : "#f44336",
-          fillOpacity: rev.est_ancienne ? 0.1 : 0.3
-        }).bindPopup(`${rev.nom_fugitif} (${rev.est_ancienne ? "Ancienne" : "Récente"})`).addTo(map);
-        cerclesFugitifs.push(c);
-      });
-    };
-
     function envoyerAction(obj) {
-      if (ws.readyState === WebSocket.OPEN) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(obj));
+      }
+    }
+
+    function reinitialiserPartie() {
+      if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) {
+        envoyerAction({ action: "reset" });
       }
     }
 
@@ -261,24 +318,25 @@
         return alert("Ce navigateur ne supporte pas la géolocalisation.");
       }
 
-      navigator.geolocation.watchPosition(
-        (p) => {
-          envoyerAction({
-            action: "gps",
-            lat: p.coords.latitude,
-            lon: p.coords.longitude,
-            precision: p.coords.accuracy
-          });
-        },
-        (err) => {
-          if (err.code === 1 && !alertePermissionAffichee) {
-            alertePermissionAffichee = true;
-            alert("Accès GPS refusé : touche 'AA' dans la barre Safari > Réglages du site web > Position > Autoriser.");
-          }
-          console.warn("Signal GPS en attente :", err.message);
-        },
-        { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 }
-      );
+      if (gpsWatchId === null) {
+        gpsWatchId = navigator.geolocation.watchPosition(
+          (p) => {
+            envoyerAction({
+              action: "gps",
+              lat: p.coords.latitude,
+              lon: p.coords.longitude,
+              precision: p.coords.accuracy
+            });
+          },
+          (err) => {
+            if (err.code === 1 && !alertePermissionAffichee) {
+              alertePermissionAffichee = true;
+              alert("Accès GPS refusé : touche 'AA' dans la barre Safari > Réglages du site web > Position > Autoriser.");
+            }
+          },
+          { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 }
+        );
+      }
     }
   </script>
 </body>
