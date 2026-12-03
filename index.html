@@ -3,184 +3,133 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
   <title>MANHUNT</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    * { box-sizing: border-box; }
+    :root {
+      --bg: #f2f2f7; --card: #fff;
+      --glass: rgba(255,255,255,.72);
+      --text: #000; --text2: rgba(60,60,67,.6);
+      --fill: rgba(120,120,128,.16); --sep: rgba(60,60,67,.18);
+      --blue: #007aff; --green: #34c759; --red: #ff3b30; --orange: #ff9500; --purple: #af52de;
+      --shadow: 0 8px 30px rgba(0,0,0,.18);
+      --bottom-h: 160px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #000; --card: #1c1c1e;
+        --glass: rgba(28,28,30,.72);
+        --text: #fff; --text2: rgba(235,235,245,.6);
+        --fill: rgba(120,120,128,.32); --sep: rgba(84,84,88,.6);
+        --blue: #0a84ff; --green: #30d158; --red: #ff453a; --orange: #ff9f0a; --purple: #bf5af2;
+        --shadow: 0 8px 30px rgba(0,0,0,.5);
+      }
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
-      margin: 0;
-      padding: 0;
-      height: 100dvh;
-      width: 100%;
-      overflow: hidden;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: #111;
-      color: #fff;
-      display: flex;
-      flex-direction: column;
+      margin: 0; padding: 0; height: 100dvh; width: 100%; overflow: hidden;
+      font-family: -apple-system, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+      background: var(--bg); color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+    .glass {
+      background: var(--glass);
+      -webkit-backdrop-filter: saturate(180%) blur(24px);
+      backdrop-filter: saturate(180%) blur(24px);
+      box-shadow: var(--shadow);
+    }
+
+    #map { position: fixed; inset: 0; z-index: 0; }
+    .leaflet-bottom { bottom: var(--bottom-h); }
+    .leaflet-control-attribution { background: var(--glass) !important; color: var(--text2) !important; border-radius: 8px; margin: 0 6px 6px 0 !important; font-size: 10px; }
+    .leaflet-control-attribution a { color: var(--blue) !important; }
+
+    /* Point bleu façon Plans */
+    .me { width: 18px; height: 18px; border-radius: 50%; background: var(--blue); border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(10,132,255,.5), 0 2px 6px rgba(0,0,0,.4); animation: pulse 2s infinite; }
+    @keyframes pulse { 70% { box-shadow: 0 0 0 16px rgba(10,132,255,0), 0 2px 6px rgba(0,0,0,.4); } 100% { box-shadow: 0 0 0 0 rgba(10,132,255,0), 0 2px 6px rgba(0,0,0,.4); } }
+
+    /* Barre du haut */
+    #top-wrap {
+      position: fixed; z-index: 500; left: 10px; right: 10px;
+      top: calc(8px + env(safe-area-inset-top));
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
     }
     #top-bar {
-      flex-shrink: 0;
-      padding: calc(10px + env(safe-area-inset-top)) 14px 10px 14px;
-      background: #1a1a1a;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 13px;
-      border-bottom: 1px solid #333;
-      gap: 8px;
+      pointer-events: auto; border-radius: 22px; padding: 10px 16px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
     }
-    #timer {
-      font-weight: 800;
-      font-size: 16px;
-      color: #00e676;
-      font-variant-numeric: tabular-nums;
-    }
-    #phase {
-      font-weight: 600;
-      text-align: center;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    #next-event {
-      font-size: 12px;
-      color: #bbb;
-      text-align: right;
-    }
+    #timer { font-size: 30px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; color: var(--green); }
+    .top-info { text-align: right; min-width: 0; }
+    #phase { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #next-event { font-size: 12px; color: var(--text2); margin-top: 2px; }
     #admin-banner {
-      display: none;
-      background: #1b3a26;
-      color: #00e676;
-      text-align: center;
-      font-size: 13px;
-      font-weight: 700;
-      padding: 6px 10px;
-      border-bottom: 1px solid #2e6b43;
+      display: none; align-self: center; pointer-events: auto;
+      border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 600; color: var(--green);
     }
-    #map {
-      flex: 1 1 auto;
-      min-height: 0;
-      width: 100%;
-    }
+
+    /* Barre du bas */
     #bottom-bar {
-      flex-shrink: 0;
-      padding: 10px 14px calc(12px + env(safe-area-inset-bottom)) 14px;
-      background: #1a1a1a;
-      border-top: 1px solid #333;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
+      position: fixed; z-index: 500; left: 10px; right: 10px;
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      border-radius: 26px; padding: 14px;
+      display: flex; flex-direction: column; gap: 10px;
     }
-    .status-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 14px;
-    }
-    .actions-row {
-      display: flex;
-      gap: 8px;
-      width: 100%;
-    }
+    .status-row { display: flex; justify-content: space-between; align-items: center; padding: 0 4px; }
+    #role { font-size: 15px; font-weight: 600; text-transform: capitalize; }
+    #fugitifs { font-size: 13px; color: var(--text2); }
+    .actions-row { display: flex; gap: 8px; width: 100%; }
+    .actions-row:empty { display: none; }
+
     button {
-      flex: 1;
-      padding: 12px 8px;
-      border: none;
-      border-radius: 8px;
-      font-weight: 700;
-      cursor: pointer;
-      font-size: 13px;
-      text-align: center;
+      flex: 1; height: 46px; padding: 0 10px; border: none; border-radius: 14px;
+      font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+      transition: transform .12s ease, opacity .12s ease;
     }
-    .btn-sos { background: #e53935; color: white; }
-    .btn-start { background: #43a047; color: white; }
-    .btn-reset { background: #fb8c00; color: white; }
-    .btn-capture { background: #8e24aa; color: white; }
-    .btn-center { background: #2c2c2c; color: #fff; border: 1px solid #444; }
+    button:active { transform: scale(.96); opacity: .8; }
+    .btn-center { background: var(--fill); color: var(--blue); }
+    .btn-start { background: var(--green); color: #fff; }
+    .btn-sos { background: var(--red); color: #fff; }
+    .btn-capture { background: var(--purple); color: #fff; }
+    .btn-reset { background: rgba(255,149,0,.18); color: var(--orange); }
 
+    /* Connexion */
     #login-modal {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.95);
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      z-index: 9999;
-      gap: 12px;
-      padding: 20px;
+      position: fixed; inset: 0; z-index: 9999; background: var(--bg);
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      padding: 24px; gap: 14px;
     }
-    input {
-      padding: 13px;
-      border-radius: 8px;
-      border: 1px solid #444;
-      background: #222;
-      color: #fff;
-      font-size: 16px;
-      width: 260px;
-      text-align: center;
-    }
-    #code-info {
-      font-size: 13px;
-      color: #aaa;
-      text-align: center;
-      max-width: 280px;
-    }
-    #login-modal button {
-      flex: none;
-      width: 260px;
-      padding: 14px;
-    }
+    #login-modal h2 { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: -1px; }
+    #code-info { font-size: 14px; color: var(--text2); text-align: center; max-width: 300px; }
+    .group { width: 100%; max-width: 340px; background: var(--card); border-radius: 14px; overflow: hidden; }
+    .group input { width: 100%; padding: 15px 16px; border: none; background: transparent; color: var(--text); font: inherit; font-size: 17px; outline: none; }
+    .group input + input { border-top: .5px solid var(--sep); }
+    .group input::placeholder { color: var(--text2); }
+    #login-modal > button { flex: none; width: 100%; max-width: 340px; height: 52px; font-size: 17px; background: var(--blue); color: #fff; margin-top: 6px; }
 
-    /* Notifications (remplacent les alert() bloquants) */
+    /* Notifications */
     #toasts {
-      position: fixed;
-      top: calc(64px + env(safe-area-inset-top));
-      left: 10px;
-      right: 10px;
-      z-index: 10000;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      pointer-events: none;
+      position: fixed; z-index: 10000; left: 12px; right: 12px;
+      top: calc(84px + env(safe-area-inset-top));
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
     }
     .toast {
-      background: rgba(30, 30, 30, 0.95);
-      border: 1px solid #555;
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-size: 14px;
+      background: var(--glass); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px);
+      box-shadow: var(--shadow); border-radius: 18px; padding: 12px 16px; font-size: 14px; font-weight: 500;
+      animation: entre .25s ease;
     }
-    .toast.critique {
-      background: rgba(183, 28, 28, 0.95);
-      border-color: #ff8a80;
-      font-weight: 700;
-    }
+    .toast.critique { background: rgba(255,59,48,.92); color: #fff; font-weight: 600; }
+    @keyframes entre { from { transform: translateY(-12px); opacity: 0; } }
 
-    /* Fenêtres (capture, fin de partie) */
+    /* Fenêtres */
     .overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.85);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 9500;
-      padding: 20px;
+      position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; padding: 24px;
+      background: rgba(0,0,0,.35); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
     }
-    .card {
-      background: #1a1a1a;
-      border: 1px solid #444;
-      border-radius: 12px;
-      padding: 20px;
-      max-width: 320px;
-      width: 100%;
-      text-align: center;
-    }
-    .card h3 { margin: 0 0 10px 0; }
-    .card p { margin: 0 0 16px 0; color: #ccc; font-size: 14px; }
+    .card { width: 100%; max-width: 300px; border-radius: 22px; padding: 22px 18px 16px; text-align: center; }
+    .card h3 { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
+    .card p { margin: 0 0 16px; font-size: 14px; color: var(--text2); white-space: pre-line; }
   </style>
 </head>
 <body>
@@ -188,16 +137,18 @@
   <div id="toasts"></div>
 
   <div id="login-modal">
-    <h2 style="margin:0;">MANHUNT</h2>
+    <h2>Manhunt</h2>
     <div id="code-info">Entre le code donné par l'organisateur</div>
-    <input id="nom" placeholder="Ton pseudo" autocomplete="off" maxlength="20" />
-    <input id="code" placeholder="Code de partie (vide si Admin)" autocomplete="off" autocapitalize="characters" />
-    <input id="pin-admin" type="tel" inputmode="numeric" placeholder="Code PIN Admin (toi seul)" autocomplete="off" />
-    <button class="btn-start" onclick="rejoindre()">Rejoindre (Autoriser GPS)</button>
+    <div class="group">
+      <input id="nom" placeholder="Ton pseudo" autocomplete="off" maxlength="20" />
+      <input id="code" placeholder="Code de partie (vide si Admin)" autocomplete="off" autocapitalize="characters" />
+      <input id="pin-admin" type="tel" inputmode="numeric" placeholder="Code PIN Admin (toi seul)" autocomplete="off" />
+    </div>
+    <button onclick="rejoindre()">Rejoindre</button>
   </div>
 
   <div id="capture-modal" class="overlay">
-    <div class="card">
+    <div class="card glass">
       <h3>Capture ?</h3>
       <p id="capture-texte"></p>
       <div class="actions-row">
@@ -208,23 +159,27 @@
   </div>
 
   <div id="fin-modal" class="overlay">
-    <div class="card">
+    <div class="card glass">
       <h3>Fin de partie</h3>
       <p id="fin-texte"></p>
       <button class="btn-center" style="width:100%;" onclick="document.getElementById('fin-modal').style.display='none'">Fermer</button>
     </div>
   </div>
 
-  <div id="top-bar">
-    <span id="timer">00:00</span>
-    <span id="phase">En attente</span>
-    <span id="next-event">-</span>
-  </div>
-  <div id="admin-banner">ADMIN — Code joueurs : <span id="banner-code">-</span></div>
-
   <div id="map"></div>
 
-  <div id="bottom-bar">
+  <div id="top-wrap">
+    <div id="top-bar" class="glass">
+      <span id="timer">00:00</span>
+      <div class="top-info">
+        <div id="phase">En attente</div>
+        <div id="next-event">-</div>
+      </div>
+    </div>
+    <div id="admin-banner" class="glass">ADMIN — Code joueurs : <span id="banner-code">-</span></div>
+  </div>
+
+  <div id="bottom-bar" class="glass">
     <div class="status-row">
       <strong id="role">Rôle: -</strong>
       <span id="fugitifs">Fugitifs libres: 0</span>
@@ -244,7 +199,7 @@
 
   <script>
     // ------------------------------------------------------------------
-    // Identité & état global (tout est déclaré AVANT d'être utilisé)
+    // Identité & état global
     // ------------------------------------------------------------------
     let idJoueur = localStorage.getItem("manhunt_player_id");
     if (!idJoueur) {
@@ -266,7 +221,10 @@
     let alertePermissionAffichee = false;
 
     const map = L.map("map", { zoomControl: false }).setView([48.2973, 4.0744], 15);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+
+    const iconeMoi = L.divIcon({ className: "", html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+    const VERT = "#34c759", ORANGE = "#ff9500", ROUGE = "#ff3b30";
 
     let cercleZone = null;
     let cercleProchaine = null;
@@ -274,7 +232,12 @@
     let dernierePos = null;
     let cerclesFugitifs = [];
 
-    // Pré-remplissage après un rechargement de page
+    // Garde les contrôles Leaflet au-dessus de la barre du bas
+    const barreBas = document.getElementById("bottom-bar");
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--bottom-h", (barreBas.offsetHeight + 20) + "px");
+    }).observe(barreBas);
+
     document.getElementById("nom").value = localStorage.getItem("manhunt_nom") || "";
     document.getElementById("code").value = localStorage.getItem("manhunt_code") || "";
 
@@ -307,27 +270,19 @@
     }
 
     function reinitialiserPartie() {
-      if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) {
-        envoyerAction({ action: "reset" });
-      }
+      if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) envoyerAction({ action: "reset" });
     }
 
     function demanderSOS() {
-      if (confirm("Envoyer un SOS à tous les joueurs ?")) {
-        envoyerAction({ action: "sos" });
-      }
+      if (confirm("Envoyer un SOS à tous les joueurs ?")) envoyerAction({ action: "sos" });
     }
 
     function abandonner() {
-      if (confirm("Abandonner la partie ?")) {
-        envoyerAction({ action: "abandon" });
-      }
+      if (confirm("Abandonner la partie ?")) envoyerAction({ action: "abandon" });
     }
 
     function repondreCapture(accepte) {
-      if (captureAffichee) {
-        envoyerAction({ action: "confirmer_capture", id_demande: captureAffichee, accepte });
-      }
+      if (captureAffichee) envoyerAction({ action: "confirmer_capture", id_demande: captureAffichee, accepte });
       document.getElementById("capture-modal").style.display = "none";
       captureAffichee = null;
     }
@@ -358,18 +313,11 @@
           location.reload();
           return;
         }
-
-        if (data.info !== undefined) {
-          traiterInfo(data);
-          return;
-        }
-
+        if (data.info !== undefined) { traiterInfo(data); return; }
         if (data.haut_ecran) afficherEtat(data);
       };
 
-      ws.onclose = () => {
-        setTimeout(connecterWS, 2000);
-      };
+      ws.onclose = () => { setTimeout(connecterWS, 2000); };
     }
 
     function traiterInfo(data) {
@@ -381,7 +329,6 @@
         if (codeEnAttente) localStorage.setItem("manhunt_code", codeEnAttente);
         garderEcranAllume();
       } else if (data.rejoint === false) {
-        // Code / pseudo refusé : on réaffiche le formulaire
         document.getElementById("login-modal").style.display = "flex";
       }
       if (data.is_admin) activerInterfaceAdmin(data.code_partie);
@@ -402,10 +349,8 @@
       document.getElementById("role").innerText = `Rôle: ${bas.mon_role || "-"} (${bas.mon_statut})`;
       document.getElementById("fugitifs").innerText = `Fugitifs libres: ${bas.nombre_fugitifs_libres}`;
 
-      // Notifications serveur (zone, SOS, capture, fin de partie...)
       (data.notifications || []).forEach(n => afficherToast(n.message, n.critique));
 
-      // Boutons selon la phase
       const enJeu = phase === "AVANCE_FUGITIFS" || phase === "CHASSE" || phase === "EN_PAUSE";
       document.getElementById("btn-capture").style.display =
         (bas.mon_role === "chasseur" && phase === "CHASSE") ? "block" : "none";
@@ -419,7 +364,6 @@
         btnPause.innerText = phase === "EN_PAUSE" ? "Reprendre" : "Pause";
       }
 
-      // Demande de capture à confirmer (fugitif)
       const cap = bas.capture_en_attente;
       if (cap && captureAffichee !== cap.id_demande) {
         captureAffichee = cap.id_demande;
@@ -431,7 +375,6 @@
         captureAffichee = null;
       }
 
-      // Fin de partie
       if (phase === "FIN" && !finAffichee) {
         finAffichee = true;
         document.getElementById("fin-texte").innerText = `Vainqueurs : ${bas.gagnant || "-"}\n${bas.motif_fin || ""}`;
@@ -440,21 +383,21 @@
 
       // Zone actuelle
       const z = data.centre_carte.zone_jeu;
-      const couleur = z.couleur === "ORANGE" ? "#ff9800" : "#00e676";
+      const couleur = z.couleur === "ORANGE" ? ORANGE : VERT;
       if (!cercleZone) {
-        cercleZone = L.circle([z.centre.lat, z.centre.lon], { radius: z.diametre_m / 2, color: couleur, fillOpacity: 0.1 }).addTo(map);
+        cercleZone = L.circle([z.centre.lat, z.centre.lon], { radius: z.diametre_m / 2, color: couleur, fillOpacity: 0.08, weight: 3 }).addTo(map);
       } else {
         cercleZone.setLatLng([z.centre.lat, z.centre.lon]);
         cercleZone.setRadius(z.diametre_m / 2);
         cercleZone.setStyle({ color: couleur });
       }
 
-      // Prochaine zone (annoncée 2 min avant la réduction)
+      // Prochaine zone
       const pz = data.centre_carte.prochaine_zone;
       if (pz) {
         if (!cercleProchaine) {
           cercleProchaine = L.circle([pz.centre.lat, pz.centre.lon], {
-            radius: pz.diametre_m / 2, color: "#ffffff", dashArray: "8 8", fill: false, weight: 2
+            radius: pz.diametre_m / 2, color: "#ffffff", dashArray: "8 8", fill: false, weight: 3
           }).addTo(map);
         } else {
           cercleProchaine.setLatLng([pz.centre.lat, pz.centre.lon]);
@@ -470,7 +413,7 @@
       if (pos) {
         dernierePos = pos;
         if (!marqueurJoueur) {
-          marqueurJoueur = L.marker([pos.lat, pos.lon]).addTo(map);
+          marqueurJoueur = L.marker([pos.lat, pos.lon], { icon: iconeMoi }).addTo(map);
           map.setView([pos.lat, pos.lon], 16);
         } else {
           marqueurJoueur.setLatLng([pos.lat, pos.lon]);
@@ -483,7 +426,7 @@
       (data.centre_carte.positions_revelees_equipe || []).forEach(rev => {
         const c = L.circle([rev.centre_approximatif.lat, rev.centre_approximatif.lon], {
           radius: rev.rayon_incertitude_m,
-          color: rev.est_ancienne ? "#888" : "#f44336",
+          color: rev.est_ancienne ? "#8e8e93" : ROUGE,
           fillOpacity: rev.est_ancienne ? 0.1 : 0.3
         }).bindPopup(`${escapeHtml(rev.nom_fugitif)} (${rev.est_ancienne ? "Ancienne" : "Récente"})`).addTo(map);
         cerclesFugitifs.push(c);
@@ -499,7 +442,6 @@
         clearTimeout(timer);
         const pin = e.target.value.trim();
         if (pin.length < 4) return;
-        // Debounce : on n'interroge le serveur que quand tu as fini de taper
         timer = setTimeout(() => {
           fetch(`/info-partie?pin=${encodeURIComponent(pin)}`)
             .then(r => r.json())
@@ -507,7 +449,7 @@
               if (data.code_participation) {
                 document.getElementById("code").value = data.code_participation;
                 document.getElementById("code-info").innerText = `Mode Admin — Code partie : ${data.code_participation}`;
-                document.getElementById("code-info").style.color = "#00e676";
+                document.getElementById("code-info").style.color = "var(--green)";
               }
             })
             .catch(() => {});
@@ -524,7 +466,6 @@
       nomEnAttente = nom;
       codeEnAttente = code;
 
-      // Le formulaire ne se ferme que quand le serveur répond "rejoint: true"
       if (!envoyerAction({ action: "rejoindre", nom, code, pin_admin: pinAdmin })) {
         return alert("Connexion au serveur en cours, réessaie dans une seconde.");
       }
@@ -565,13 +506,10 @@
             alert("Accès GPS refusé : touche 'AA' dans la barre Safari > Réglages du site web > Position > Autoriser.");
           }
         },
-        // Haute précision : sinon les fixes dépassent souvent le seuil de précision du serveur
         { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
       );
     }
 
-    // watchPosition n'envoie rien quand tu ne bouges pas : sans ce "heartbeat",
-    // le serveur croit que ton GPS est perdu au bout de 20 s.
     setInterval(envoyerGPS, 5000);
 
     async function garderEcranAllume() {
