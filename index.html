@@ -358,6 +358,10 @@
       document.getElementById("btn-capture").style.display =
         (bas.mon_role === "chasseur" && phase === "CHASSE") ? "block" : "none";
       document.getElementById("btn-abandon").style.display = enJeu ? "block" : "none";
+      const btnTrahir = document.getElementById("btn-trahir");
+      const corrompu = bas.mon_role === "corrompu";
+      btnTrahir.style.display = (corrompu && phase === "CHASSE") ? "block" : "none";
+      if (corrompu) btnTrahir.innerText = bas.trahison_attente_sec > 0 ? `Trahir (${bas.trahison_attente_sec}s)` : "Trahir";
 
       if (bas.est_admin) {
         activerInterfaceAdmin(bas.code_partie);
