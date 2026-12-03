@@ -3,311 +3,207 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
   <title>MANHUNT</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    * { box-sizing: border-box; }
+    :root {
+      --bg: #f2f2f7; --card: #fff;
+      --glass: rgba(255,255,255,.72);
+      --text: #000; --text2: rgba(60,60,67,.6);
+      --fill: rgba(120,120,128,.16); --sep: rgba(60,60,67,.18);
+      --blue: #007aff; --green: #34c759; --red: #ff3b30; --orange: #ff9500; --purple: #af52de;
+      --shadow: 0 8px 30px rgba(0,0,0,.18);
+      --bottom-h: 160px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #000; --card: #1c1c1e;
+        --glass: rgba(28,28,30,.72);
+        --text: #fff; --text2: rgba(235,235,245,.6);
+        --fill: rgba(120,120,128,.32); --sep: rgba(84,84,88,.6);
+        --blue: #0a84ff; --green: #30d158; --red: #ff453a; --orange: #ff9f0a; --purple: #bf5af2;
+        --shadow: 0 8px 30px rgba(0,0,0,.5);
+      }
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
-      margin: 0;
-      padding: 0;
-      height: 100dvh;
-      width: 100%;
-      overflow: hidden;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: #111;
-      color: #fff;
-      display: flex;
-      flex-direction: column;
+      margin: 0; padding: 0; height: 100dvh; width: 100%; overflow: hidden;
+      font-family: -apple-system, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+      background: var(--bg); color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+    .glass {
+      background: var(--glass);
+      -webkit-backdrop-filter: saturate(180%) blur(24px);
+      backdrop-filter: saturate(180%) blur(24px);
+      box-shadow: var(--shadow);
+    }
+
+    #map { position: fixed; inset: 0; z-index: 0; }
+    .leaflet-bottom { bottom: var(--bottom-h); }
+    .leaflet-control-attribution { background: var(--glass) !important; color: var(--text2) !important; border-radius: 8px; margin: 0 6px 6px 0 !important; font-size: 10px; }
+    .leaflet-control-attribution a { color: var(--blue) !important; }
+
+    /* Point bleu façon Plans */
+    .me { width: 18px; height: 18px; border-radius: 50%; background: var(--blue); border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(10,132,255,.5), 0 2px 6px rgba(0,0,0,.4); animation: pulse 2s infinite; }
+    @keyframes pulse { 70% { box-shadow: 0 0 0 16px rgba(10,132,255,0), 0 2px 6px rgba(0,0,0,.4); } 100% { box-shadow: 0 0 0 0 rgba(10,132,255,0), 0 2px 6px rgba(0,0,0,.4); } }
+
+    /* Barre du haut */
+    #top-wrap {
+      position: fixed; z-index: 500; left: 10px; right: 10px;
+      top: calc(8px + env(safe-area-inset-top));
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
     }
     #top-bar {
-      flex-shrink: 0;
-      padding: calc(10px + env(safe-area-inset-top)) 14px 10px 14px;
-      background: #1a1a1a;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 13px;
-      border-bottom: 1px solid #333;
-      gap: 8px;
+      pointer-events: auto; border-radius: 22px; padding: 10px 16px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
     }
-    #timer {
-      font-weight: 800;
-      font-size: 16px;
-      color: #00e676;
-      font-variant-numeric: tabular-nums;
-    }
-    #phase {
-      font-weight: 600;
-      text-align: center;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    #next-event {
-      font-size: 11px;
-      color: #bbb;
-      text-align: right;
-    }
+    #timer { font-size: 30px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; color: var(--green); }
+    .top-info { text-align: right; min-width: 0; }
+    #phase { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #next-event { font-size: 12px; color: var(--text2); margin-top: 2px; }
     #admin-banner {
-      display: none;
-      background: #1b3a26;
-      color: #00e676;
-      text-align: center;
-      font-size: 13px;
-      font-weight: 700;
-      padding: 6px 10px;
-      border-bottom: 1px solid #2e6b43;
+      display: none; align-self: center; pointer-events: auto;
+      border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 600; color: var(--green);
     }
-    #gps-warning {
-      display: none;
-      background: #b71c1c;
-      color: #fff;
-      text-align: center;
-      font-size: 12px;
-      font-weight: 700;
-      padding: 6px 10px;
-    }
-    #toast-notif {
-      position: fixed;
-      top: 72px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(20, 20, 20, 0.95);
-      border: 1px solid #00e676;
-      color: #fff;
-      padding: 10px 16px;
-      border-radius: 10px;
-      font-size: 13px;
-      font-weight: 600;
-      z-index: 8500;
-      display: none;
-      max-width: 90%;
-      text-align: center;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.6);
-    }
-    #map-wrapper {
-      position: relative;
-      flex: 1 1 auto;
-      min-height: 0;
-      width: 100%;
-    }
-    #map {
-      height: 100%;
-      width: 100%;
-    }
-    #mini-actifs {
-      position: absolute;
-      top: 10px;
-      right: 10px;
-      z-index: 1000;
-      background: rgba(20, 20, 20, 0.85);
-      border: 1px solid #333;
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 11px;
-      max-width: 150px;
-      pointer-events: none;
-    }
-    #lobby-overlay, #stats-overlay, #capture-modal {
-      position: fixed;
-      inset: 0;
-      background: rgba(12, 12, 12, 0.96);
-      z-index: 8000;
-      display: none;
-      flex-direction: column;
-      padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)) 16px;
-      overflow-y: auto;
-      gap: 12px;
-    }
-    #capture-modal {
-      z-index: 9500;
-      justify-content: center;
-      align-items: center;
-      text-align: center;
-      background: rgba(140, 0, 0, 0.94);
-    }
-    .card {
-      background: #1d1d1d;
-      border: 1px solid #333;
-      border-radius: 10px;
-      padding: 12px;
-    }
-    .player-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 8px 0;
-      border-bottom: 1px solid #2a2a2a;
-      font-size: 13px;
-      gap: 6px;
-    }
-    .player-row:last-child { border-bottom: none; }
-    .badge {
-      padding: 3px 7px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 700;
-    }
-    .badge-chasseur { background: #c62828; color: #fff; }
-    .badge-fugitif { background: #1565c0; color: #fff; }
-    .badge-pret { background: #2e7d32; color: #fff; }
-    .badge-attente { background: #424242; color: #ccc; }
+
+    /* Barre du bas */
     #bottom-bar {
-      flex-shrink: 0;
-      padding: 10px 14px calc(12px + env(safe-area-inset-bottom)) 14px;
-      background: #1a1a1a;
-      border-top: 1px solid #333;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+      position: fixed; z-index: 500; left: 10px; right: 10px;
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      border-radius: 26px; padding: 14px;
+      display: flex; flex-direction: column; gap: 10px;
     }
-    .status-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 13px;
-    }
-    .actions-row {
-      display: flex;
-      gap: 8px;
-      width: 100%;
-    }
+    .status-row { display: flex; justify-content: space-between; align-items: center; padding: 0 4px; }
+    #role { font-size: 15px; font-weight: 600; text-transform: capitalize; }
+    #fugitifs { font-size: 13px; color: var(--text2); }
+    .actions-row { display: flex; gap: 8px; width: 100%; }
+    .actions-row:empty { display: none; }
+
     button {
-      flex: 1;
-      padding: 12px 8px;
-      border: none;
-      border-radius: 8px;
-      font-weight: 700;
-      cursor: pointer;
-      font-size: 13px;
-      text-align: center;
+      flex: 1; height: 46px; padding: 0 10px; border: none; border-radius: 14px;
+      font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+      transition: transform .12s ease, opacity .12s ease;
     }
-    button:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-    .btn-sos { background: #e53935; color: white; }
-    .btn-start { background: #43a047; color: white; }
-    .btn-reset { background: #fb8c00; color: white; }
-    .btn-center { background: #2c2c2c; color: #fff; border: 1px solid #444; }
-    .btn-capture { background: #d32f2f; color: #fff; }
+    button:active { transform: scale(.96); opacity: .8; }
+    .btn-center { background: var(--fill); color: var(--blue); }
+    .btn-start { background: var(--green); color: #fff; }
+    .btn-sos { background: var(--red); color: #fff; }
+    .btn-capture { background: var(--purple); color: #fff; }
+    .btn-reset { background: rgba(255,149,0,.18); color: var(--orange); }
+    .btn-trahir { background: #5856d6; color: #fff; }
+    .ally { width: 14px; height: 14px; border-radius: 50%; background: #af52de; border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+
+    /* Connexion */
     #login-modal {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.96);
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      z-index: 9999;
-      gap: 12px;
-      padding: 20px;
+      position: fixed; inset: 0; z-index: 9999; background: var(--bg);
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      padding: 24px; gap: 14px;
     }
-    input {
-      padding: 13px;
-      border-radius: 8px;
-      border: 1px solid #444;
-      background: #222;
-      color: #fff;
-      font-size: 16px;
-      width: 260px;
-      text-align: center;
+    #login-modal h2 { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: -1px; }
+    #code-info { font-size: 14px; color: var(--text2); text-align: center; max-width: 300px; }
+    .group { width: 100%; max-width: 340px; background: var(--card); border-radius: 14px; overflow: hidden; }
+    .group input { width: 100%; padding: 15px 16px; border: none; background: transparent; color: var(--text); font: inherit; font-size: 17px; outline: none; }
+    .group input + input { border-top: .5px solid var(--sep); }
+    .group input::placeholder { color: var(--text2); }
+    #login-modal > button { flex: none; width: 100%; max-width: 340px; height: 52px; font-size: 17px; background: var(--blue); color: #fff; margin-top: 6px; }
+
+    /* Notifications */
+    #toasts {
+      position: fixed; z-index: 10000; left: 12px; right: 12px;
+      top: calc(84px + env(safe-area-inset-top));
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
     }
-    #code-info {
-      font-size: 13px;
-      color: #aaa;
-      text-align: center;
-      max-width: 280px;
+    .toast {
+      background: var(--glass); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px);
+      box-shadow: var(--shadow); border-radius: 18px; padding: 12px 16px; font-size: 14px; font-weight: 500;
+      animation: entre .25s ease;
     }
-    #login-modal button {
-      flex: none;
-      width: 260px;
-      padding: 14px;
+    .toast.critique { background: rgba(255,59,48,.92); color: #fff; font-weight: 600; }
+    @keyframes entre { from { transform: translateY(-12px); opacity: 0; } }
+
+    /* Fenêtres */
+    .overlay {
+      position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; padding: 24px;
+      background: rgba(0,0,0,.35); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
     }
-    @keyframes pulsePing {
-      0% { opacity: 0.7; }
-      50% { opacity: 0.15; }
-      100% { opacity: 0.7; }
-    }
-    .revelation-recente {
-      animation: pulsePing 2s infinite;
-    }
+    .card { width: 100%; max-width: 300px; border-radius: 22px; padding: 22px 18px 16px; text-align: center; }
+    .card h3 { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
+    .card p { margin: 0 0 16px; font-size: 14px; color: var(--text2); white-space: pre-line; }
   </style>
 </head>
 <body>
 
+  <div id="toasts"></div>
+
   <div id="login-modal">
-    <h2 style="margin:0;">MANHUNT</h2>
+    <h2>Manhunt</h2>
     <div id="code-info">Entre le code donné par l'organisateur</div>
-    <input id="nom" placeholder="Ton pseudo" autocomplete="off" />
-    <input id="code" placeholder="Code de partie (vide si Admin)" autocomplete="off" autocapitalize="characters" />
-    <input id="pin-admin" type="tel" inputmode="numeric" placeholder="Code PIN Admin (toi seul)" autocomplete="off" />
-    <button class="btn-start" onclick="rejoindre()">Rejoindre (Autoriser GPS)</button>
+    <div class="group">
+      <input id="nom" placeholder="Ton pseudo" autocomplete="off" maxlength="20" />
+      <input id="code" placeholder="Code de partie (vide si Admin)" autocomplete="off" autocapitalize="characters" />
+      <input id="pin-admin" type="tel" inputmode="numeric" placeholder="Code PIN Admin (toi seul)" autocomplete="off" />
+    </div>
+    <button onclick="rejoindre()">Rejoindre</button>
   </div>
 
-  <div id="toast-notif"></div>
-
-  <!-- Salon d'attente -->
-  <div id="lobby-overlay">
-    <div style="display:flex; justify-content:space-between; align-items:center;">
-      <h3 style="margin:0;">Salon d'attente</h3>
-      <span id="lobby-code" class="badge badge-pret" style="font-size:14px;">Code : -</span>
-    </div>
-    <div id="lobby-players" class="card"></div>
-    <div id="lobby-status-msg" style="font-size:13px; color:#ffb74d; text-align:center;"></div>
-    <div class="actions-row">
-      <button id="btn-pret" class="btn-center" onclick="envoyerAction({action: 'pret'})">Je suis prêt</button>
-      <button id="btn-melanger" class="btn-center" style="display:none;" onclick="envoyerAction({action: 'melanger'})">Mélanger équipes</button>
-    </div>
-    <div class="actions-row">
-      <button id="btn-lancer" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'lancer'})">Lancer la partie</button>
-      <button id="btn-reset-lobby" class="btn-reset" style="display:none;" onclick="reinitialiserPartie()">Reset</button>
+  <div id="capture-modal" class="overlay">
+    <div class="card glass">
+      <h3>Capture ?</h3>
+      <p id="capture-texte"></p>
+      <div class="actions-row">
+        <button class="btn-sos" onclick="repondreCapture(true)">Oui, capturé</button>
+        <button class="btn-center" onclick="repondreCapture(false)">Non</button>
+      </div>
     </div>
   </div>
 
-  <!-- Alerte confirmation de capture pour le fugitif -->
-  <div id="capture-modal">
-    <h2 style="margin:0;">TU ES CAPTURÉ ?</h2>
-    <p id="capture-modal-text" style="font-size:16px; max-width:300px;"></p>
-    <button class="btn-start" style="flex:none; width:260px; font-size:16px;" onclick="envoyerAction({action: 'confirmer_capture'})">Confirmer ma capture</button>
+  <div id="fin-modal" class="overlay">
+    <div class="card glass">
+      <h3>Fin de partie</h3>
+      <p id="fin-texte"></p>
+      <button class="btn-center" style="width:100%;" onclick="document.getElementById('fin-modal').style.display='none'">Fermer</button>
+    </div>
   </div>
 
-  <!-- Écran statistiques de fin de partie -->
-  <div id="stats-overlay">
-    <h2 style="margin:0; text-align:center;">FIN DE PARTIE</h2>
-    <div id="stats-summary" class="card"></div>
-    <div id="stats-players" class="card"></div>
-    <button id="btn-reset-stats" class="btn-reset" style="flex:none; display:none;" onclick="reinitialiserPartie()">Nouvelle partie (Reset)</button>
+  <div id="map"></div>
+
+  <div id="top-wrap">
+    <div id="top-bar" class="glass">
+      <span id="timer">00:00</span>
+      <div class="top-info">
+        <div id="phase">En attente</div>
+        <div id="next-event">-</div>
+      </div>
+    </div>
+    <div id="admin-banner" class="glass">ADMIN — Code joueurs : <span id="banner-code">-</span></div>
   </div>
 
-  <div id="top-bar">
-    <span id="timer">00:00</span>
-    <span id="phase">En attente</span>
-    <span id="next-event">-</span>
-  </div>
-  <div id="admin-banner">ADMIN — Code joueurs : <span id="banner-code">-</span></div>
-  <div id="gps-warning">Signal GPS faible ou perdu — Déplace-toi à découvert</div>
-
-  <div id="map-wrapper">
-    <div id="map"></div>
-    <div id="mini-actifs"></div>
-  </div>
-
-  <div id="bottom-bar">
-    <div id="capture-bar" class="actions-row" style="display:none;"></div>
+  <div id="bottom-bar" class="glass">
     <div class="status-row">
       <strong id="role">Rôle: -</strong>
       <span id="fugitifs">Fugitifs libres: 0</span>
     </div>
     <div class="actions-row">
       <button class="btn-center" onclick="recentrer()">Ma position</button>
+      <button id="btn-capture" class="btn-capture" style="display:none;" onclick="envoyerAction({action: 'capture'})">Capturer</button>
+      <button id="btn-trahir" class="btn-trahir" style="display:none;" onclick="envoyerAction({action: 'trahir'})">Trahir</button>
+      <button class="btn-sos" onclick="demanderSOS()">SOS</button>
+    </div>
+    <div class="actions-row">
+      <button id="btn-lancer" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'lancer'})">Lancer</button>
+      <button id="btn-pause" class="btn-reset" style="display:none;" onclick="envoyerAction({action: 'pause'})">Pause</button>
       <button id="btn-reset" class="btn-reset" style="display:none;" onclick="reinitialiserPartie()">Reset</button>
-      <button class="btn-sos" onclick="envoyerAction({action: 'sos'})">SOS</button>
+      <button id="btn-abandon" class="btn-center" style="display:none;" onclick="abandonner()">Abandon</button>
     </div>
   </div>
 
   <script>
+    // ------------------------------------------------------------------
+    // Identité & état global
+    // ------------------------------------------------------------------
     let idJoueur = localStorage.getItem("manhunt_player_id");
     if (!idJoueur) {
       idJoueur = "joueur_" + Math.random().toString(36).substring(2, 9);
@@ -318,25 +214,50 @@
     let ws = null;
     let gpsWatchId = null;
     let derniereCoords = null;
+    let wakeLock = null;
+    let rejoint = false;
+    let adminActif = false;
+    let captureAffichee = null;
+    let finAffichee = false;
+    let nomEnAttente = "";
+    let codeEnAttente = "";
     let alertePermissionAffichee = false;
-    let toastTimeout = null;
 
-    // Couches Leaflet persistantes
     const map = L.map("map", { zoomControl: false }).setView([48.2973, 4.0744], 15);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+
+    const iconeMoi = L.divIcon({ className: "", html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+    const VERT = "#34c759", ORANGE = "#ff9500", ROUGE = "#ff3b30";
 
     let cercleZone = null;
-    let marqueurPersonnel = null;
-    const marqueursAllies = {};
-    const cerclesRevelations = {};
+    let cercleProchaine = null;
+    let marqueurJoueur = null;
+    let dernierePos = null;
+    let cerclesFugitifs = [];
 
-    function afficherToast(msg, critique) {
-      const el = document.getElementById("toast-notif");
-      el.innerText = msg;
-      el.style.borderColor = critique ? "#ff5252" : "#00e676";
-      el.style.display = "block";
-      clearTimeout(toastTimeout);
-      toastTimeout = setTimeout(() => { el.style.display = "none"; }, 4500);
+    // Garde les contrôles Leaflet au-dessus de la barre du bas
+    const barreBas = document.getElementById("bottom-bar");
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--bottom-h", (barreBas.offsetHeight + 20) + "px");
+    }).observe(barreBas);
+
+    document.getElementById("nom").value = localStorage.getItem("manhunt_nom") || "";
+    document.getElementById("code").value = localStorage.getItem("manhunt_code") || "";
+
+    // ------------------------------------------------------------------
+    // Utilitaires
+    // ------------------------------------------------------------------
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function afficherToast(message, critique = false) {
+      const el = document.createElement("div");
+      el.className = "toast" + (critique ? " critique" : "");
+      el.textContent = message;
+      document.getElementById("toasts").appendChild(el);
+      if (critique && navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      setTimeout(() => el.remove(), critique ? 9000 : 5000);
     }
 
     function envoyerAction(obj) {
@@ -347,290 +268,210 @@
       return false;
     }
 
-    function envoyerGPS() {
-      if (!derniereCoords) return;
-      const age = Date.now() - derniereCoords.ts;
-      if (age > 20000 || derniereCoords.envoye) return;
-
-      const envoye = envoyerAction({
-        action: "gps",
-        lat: derniereCoords.lat,
-        lon: derniereCoords.lon,
-        precision: derniereCoords.precision
-      });
-      if (envoye) {
-        derniereCoords.envoye = true;
-      }
+    function recentrer() {
+      if (dernierePos) map.setView([dernierePos.lat, dernierePos.lon], 16);
     }
 
-    setInterval(envoyerGPS, 2000);
-
-    function connecterWS() {
-      ws = new WebSocket(`${proto}//${location.host}/ws/${idJoueur}`);
-
-      ws.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-
-        if (data.reset) {
-          alert("L'administrateur a réinitialisé la partie.");
-          location.reload();
-          return;
-        }
-
-        if (data.info) {
-          if (data.is_admin) {
-            activerInterfaceAdmin(data.code_partie);
-          }
-          return afficherToast(data.info, false);
-        }
-
-        if (Array.isArray(data.notifications)) {
-          data.notifications.forEach(n => afficherToast(n.message, n.critique));
-        }
-
-        if (!data.haut_ecran) return;
-
-        const phase = data.haut_ecran.phase;
-        const estAdmin = data.bas_ecran.est_admin;
-
-        // Barre supérieure
-        const min = Math.floor(data.haut_ecran.temps_restant_sec / 60);
-        const sec = String(data.haut_ecran.temps_restant_sec % 60).padStart(2, "0");
-        document.getElementById("timer").innerText = `${min}:${sec}`;
-        document.getElementById("phase").innerText = data.haut_ecran.etat_partie;
-        document.getElementById("next-event").innerText = data.haut_ecran.prochain_evenement;
-
-        // Barre inférieure
-        document.getElementById("role").innerText = `Rôle: ${data.bas_ecran.mon_role} (${data.bas_ecran.mon_statut})`;
-        document.getElementById("fugitifs").innerText = `Fugitifs libres: ${data.bas_ecran.nombre_fugitifs_libres}`;
-
-        if (estAdmin) {
-          activerInterfaceAdmin(data.bas_ecran.code_partie);
-        }
-
-        // Alerte GPS
-        document.getElementById("gps-warning").style.display = data.centre_carte.gps_valide ? "none" : "block";
-
-        // Gestion du Salon d'attente (PREPARATION)
-        const lobby = document.getElementById("lobby-overlay");
-        if (phase === "PREPARATION") {
-          lobby.style.display = "flex";
-          document.getElementById("lobby-code").innerText = `Code : ${data.bas_ecran.code_partie}`;
-          const btnPret = document.getElementById("btn-pret");
-          btnPret.innerText = data.bas_ecran.mon_pret ? "Prêt ✓" : "Je suis prêt";
-          btnPret.className = data.bas_ecran.mon_pret ? "btn-start" : "btn-center";
-
-          if (estAdmin) {
-            document.getElementById("btn-melanger").style.display = "block";
-            document.getElementById("btn-reset-lobby").style.display = "block";
-            const btnLancer = document.getElementById("btn-lancer");
-            btnLancer.style.display = "block";
-            btnLancer.disabled = !data.bas_ecran.peut_lancer;
-          }
-          document.getElementById("lobby-status-msg").innerText = data.bas_ecran.raison_lancement;
-
-          const container = document.getElementById("lobby-players");
-          container.innerHTML = (data.salon_joueurs || []).map(p => {
-            const badgeEq = p.equipe === "CHASSEUR" ? "badge-chasseur" : "badge-fugitif";
-            const badgePret = p.pret ? "badge-pret" : "badge-attente";
-            const gpsTxt = p.gps_ok ? `GPS ${p.precision_m}m` : "GPS faible";
-            const clicEq = estAdmin ? `onclick="envoyerAction({action:'changer_equipe', id_cible:'${p.id}'})"` : "";
-            return `
-              <div class="player-row">
-                <div><strong>${p.nom}</strong> <span style="font-size:11px; color:#aaa;">(${gpsTxt})</span></div>
-                <div style="display:flex; gap:5px;">
-                  <span class="badge ${badgeEq}" ${clicEq} style="cursor:${estAdmin ? 'pointer' : 'default'};">${p.equipe}</span>
-                  <span class="badge ${badgePret}">${p.pret ? "Prêt" : "Attente"}</span>
-                </div>
-              </div>
-            `;
-          }).join("");
-        } else {
-          lobby.style.display = "none";
-          setTimeout(() => map.invalidateSize(), 100);
-        }
-
-        // Gestion Fin de Partie (TERMINEE)
-        const statsOverlay = document.getElementById("stats-overlay");
-        if (phase === "TERMINEE" && data.stats_fin) {
-          statsOverlay.style.display = "flex";
-          const st = data.stats_fin;
-          document.getElementById("stats-summary").innerHTML = `
-            <div style="font-size:16px; font-weight:800; color:#00e676; margin-bottom:6px;">Vainqueur : ${st.vainqueur}</div>
-            <div>Captures totales : <strong>${st.total_captures}</strong></div>
-            <div>Marathonien : <strong>${st.marathonien}</strong> (${st.marathonien_km} km)</div>
-            <div>Meilleur chasseur : <strong>${st.meilleur_chasseur}</strong></div>
-          `;
-          document.getElementById("stats-players").innerHTML = st.joueurs.map(j => {
-            const survie = j.equipe === "FUGITIF" ? ` | Survie: ${Math.floor(j.survie_sec / 60)}m${j.survie_sec % 60}s` : ` | Captures: ${j.captures}`;
-            return `
-              <div class="player-row">
-                <div><strong>${j.nom}</strong> (${j.equipe})</div>
-                <div style="font-size:12px;">${j.distance_km} km${survie}</div>
-              </div>
-            `;
-          }).join("");
-          if (estAdmin) {
-            document.getElementById("btn-reset-stats").style.display = "block";
-          }
-        } else {
-          statsOverlay.style.display = "none";
-        }
-
-        // Alerte Capture pour le fugitif
-        const capModal = document.getElementById("capture-modal");
-        if (data.bas_ecran.demande_capture) {
-          const dc = data.bas_ecran.demande_capture;
-          capModal.style.display = "flex";
-          document.getElementById("capture-modal-text").innerText =
-            `${dc.nom_chasseur} est à ${dc.distance_m} m de toi. Confirmation automatique dans ${dc.secondes_restantes}s.`;
-        } else {
-          capModal.style.display = "none";
-        }
-
-        // Boutons de capture pour le chasseur
-        const capBar = document.getElementById("capture-bar");
-        const cibles = data.bas_ecran.cibles_capturables || [];
-        if (cibles.length > 0) {
-          capBar.style.display = "flex";
-          capBar.innerHTML = cibles.map(c =>
-            `<button class="btn-capture" onclick="envoyerAction({action:'demander_capture', id_fugitif:'${c.id}'})">Capturer ${c.nom} (${c.distance_m}m)</button>`
-          ).join("");
-        } else {
-          capBar.style.display = "none";
-        }
-
-        // Mini-liste joueurs actifs sur la carte
-        document.getElementById("mini-actifs").innerHTML = (data.salon_joueurs || [])
-          .map(p => `<div>${p.statut === "ACTIF" ? "🟢" : "🔴"} ${p.nom}</div>`)
-          .join("");
-
-        // Mise à jour Zone de jeu (persistante)
-        const z = data.centre_carte.zone_jeu;
-        const couleur = z.couleur === "ORANGE" ? "#ff9800" : "#00e676";
-        if (!cercleZone) {
-          cercleZone = L.circle([z.centre.lat, z.centre.lon], {
-            radius: z.diametre_m / 2,
-            color: couleur,
-            fillOpacity: 0.08
-          }).addTo(map);
-        } else {
-          cercleZone.setLatLng([z.centre.lat, z.centre.lon]);
-          cercleZone.setRadius(z.diametre_m / 2);
-          cercleZone.setStyle({ color: couleur });
-        }
-
-        // Position personnelle (persistante)
-        const pos = data.centre_carte.position_personnelle;
-        if (pos) {
-          if (!marqueurPersonnel) {
-            marqueurPersonnel = L.marker([pos.lat, pos.lon]).bindPopup("Moi").addTo(map);
-            map.setView([pos.lat, pos.lon], 16);
-          } else {
-            marqueurPersonnel.setLatLng([pos.lat, pos.lon]);
-          }
-        }
-
-        // Marqueurs alliés (persistants)
-        const idsAlliesActuels = new Set();
-        (data.centre_carte.positions_allies || []).forEach(a => {
-          idsAlliesActuels.add(a.id);
-          const colAllie = a.equipe === "CHASSEUR" ? "#ff5252" : "#448aff";
-          if (!marqueursAllies[a.id]) {
-            marqueursAllies[a.id] = L.circleMarker([a.coords.lat, a.coords.lon], {
-              radius: 8,
-              color: "#fff",
-              weight: 2,
-              fillColor: colAllie,
-              fillOpacity: 0.9
-            }).bindPopup(a.nom).addTo(map);
-          } else {
-            marqueursAllies[a.id].setLatLng([a.coords.lat, a.coords.lon]);
-          }
-        });
-        Object.keys(marqueursAllies).forEach(id => {
-          if (!idsAlliesActuels.has(id)) {
-            map.removeLayer(marqueursAllies[id]);
-            delete marqueursAllies[id];
-          }
-        });
-
-        // Cercles de révélation GPS (persistants avec âge)
-        const idsRevActuels = new Set();
-        (data.centre_carte.positions_revelees_equipe || []).forEach(rev => {
-          idsRevActuels.add(rev.id_revelation);
-          const ageMin = Math.floor(rev.age_sec / 60);
-          const label = `${rev.nom_fugitif} (il y a ${ageMin} min)`;
-          if (!cerclesRevelations[rev.id_revelation]) {
-            cerclesRevelations[rev.id_revelation] = L.circle(
-              [rev.centre_approximatif.lat, rev.centre_approximatif.lon],
-              {
-                radius: rev.rayon_incertitude_m,
-                color: rev.est_ancienne ? "#888" : "#f44336",
-                fillOpacity: rev.est_ancienne ? 0.1 : 0.3,
-                className: rev.est_ancienne ? "" : "revelation-recente"
-              }
-            ).bindPopup(label).addTo(map);
-          } else {
-            const c = cerclesRevelations[rev.id_revelation];
-            c.setStyle({
-              color: rev.est_ancienne ? "#888" : "#f44336",
-              fillOpacity: rev.est_ancienne ? 0.1 : 0.3
-            });
-            c.setPopupContent(label);
-          }
-        });
-        Object.keys(cerclesRevelations).forEach(id => {
-          if (!idsRevActuels.has(id)) {
-            map.removeLayer(cerclesRevelations[id]);
-            delete cerclesRevelations[id];
-          }
-        });
-      };
-
-      ws.onclose = () => {
-        setTimeout(connecterWS, 2000);
-      };
+    function reinitialiserPartie() {
+      if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) envoyerAction({ action: "reset" });
     }
 
-    connecterWS();
+    function demanderSOS() {
+      if (confirm("Envoyer un SOS à tous les joueurs ?")) envoyerAction({ action: "sos" });
+    }
+
+    function abandonner() {
+      if (confirm("Abandonner la partie ?")) envoyerAction({ action: "abandon" });
+    }
+
+    function repondreCapture(accepte) {
+      if (captureAffichee) envoyerAction({ action: "confirmer_capture", id_demande: captureAffichee, accepte });
+      document.getElementById("capture-modal").style.display = "none";
+      captureAffichee = null;
+    }
 
     function activerInterfaceAdmin(codePartie) {
       document.getElementById("btn-reset").style.display = "block";
       document.getElementById("admin-banner").style.display = "block";
-      if (codePartie) {
-        document.getElementById("banner-code").innerText = codePartie;
-      }
-      setTimeout(() => map.invalidateSize(), 100);
-    }
-
-    document.getElementById("pin-admin").addEventListener("input", (e) => {
-      const pin = e.target.value.trim();
-      if (pin.length >= 4) {
-        fetch(`/info-partie?pin=${encodeURIComponent(pin)}`)
-          .then(r => r.json())
-          .then(data => {
-            if (data.code_participation) {
-              document.getElementById("code").value = data.code_participation;
-              document.getElementById("code-info").innerText = `Mode Admin — Code partie : ${data.code_participation}`;
-              document.getElementById("code-info").style.color = "#00e676";
-            }
-          })
-          .catch(() => {});
-      }
-    });
-
-    function recentrer() {
-      if (derniereCoords) {
-        map.setView([derniereCoords.lat, derniereCoords.lon], 16);
+      if (codePartie) document.getElementById("banner-code").innerText = codePartie;
+      if (!adminActif) {
+        adminActif = true;
+        setTimeout(() => map.invalidateSize(), 100);
       }
     }
 
-    function reinitialiserPartie() {
-      if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) {
-        envoyerAction({ action: "reset" });
-      }
+    // ------------------------------------------------------------------
+    // WebSocket
+    // ------------------------------------------------------------------
+    function connecterWS() {
+      ws = new WebSocket(`${proto}//${location.host}/ws/${idJoueur}`);
+
+      ws.onmessage = (event) => {
+        let data;
+        try { data = JSON.parse(event.data); } catch (e) { return; }
+
+        if (data.reset) {
+          localStorage.removeItem("manhunt_code");
+          alert("L'administrateur a réinitialisé la partie.");
+          location.reload();
+          return;
+        }
+        if (data.info !== undefined) { traiterInfo(data); return; }
+        if (data.haut_ecran) afficherEtat(data);
+      };
+
+      ws.onclose = () => { setTimeout(connecterWS, 2000); };
     }
+
+    function traiterInfo(data) {
+      if (data.rejoint === true) {
+        rejoint = true;
+        document.getElementById("login-modal").style.display = "none";
+        setTimeout(() => map.invalidateSize(), 150);
+        if (nomEnAttente) localStorage.setItem("manhunt_nom", nomEnAttente);
+        if (codeEnAttente) localStorage.setItem("manhunt_code", codeEnAttente);
+        garderEcranAllume();
+      } else if (data.rejoint === false) {
+        document.getElementById("login-modal").style.display = "flex";
+      }
+      if (data.is_admin) activerInterfaceAdmin(data.code_partie);
+      afficherToast(data.info, data.rejoint === false || String(data.info).startsWith("Erreur"));
+    }
+
+    function afficherEtat(data) {
+      const haut = data.haut_ecran;
+      const bas = data.bas_ecran;
+      const phase = haut.phase_code;
+
+      const min = Math.floor(haut.temps_restant_sec / 60);
+      const sec = String(haut.temps_restant_sec % 60).padStart(2, "0");
+      document.getElementById("timer").innerText = `${min}:${sec}`;
+      document.getElementById("phase").innerText = haut.etat_partie;
+      document.getElementById("next-event").innerText = haut.prochain_evenement;
+
+      document.getElementById("role").innerText = `Rôle: ${bas.mon_role || "-"} (${bas.mon_statut})`;
+      document.getElementById("fugitifs").innerText = `Fugitifs libres: ${bas.nombre_fugitifs_libres}`;
+
+      (data.notifications || []).forEach(n => afficherToast(n.message, n.critique));
+
+      const enJeu = phase === "AVANCE_FUGITIFS" || phase === "CHASSE" || phase === "EN_PAUSE";
+      document.getElementById("btn-capture").style.display =
+        (bas.mon_role === "chasseur" && phase === "CHASSE") ? "block" : "none";
+      document.getElementById("btn-abandon").style.display = enJeu ? "block" : "none";
+
+      const btnTrahir = document.getElementById("btn-trahir");
+      const corrompu = bas.mon_role === "corrompu";
+      btnTrahir.style.display = (corrompu && phase === "CHASSE") ? "block" : "none";
+      if (corrompu) btnTrahir.innerText = bas.trahison_attente_sec > 0 ? `Trahir (${bas.trahison_attente_sec}s)` : "Trahir";
+
+      if (bas.est_admin) {
+        activerInterfaceAdmin(bas.code_partie);
+        document.getElementById("btn-lancer").style.display = phase === "PREPARATION" ? "block" : "none";
+        const btnPause = document.getElementById("btn-pause");
+        btnPause.style.display = enJeu ? "block" : "none";
+        btnPause.innerText = phase === "EN_PAUSE" ? "Reprendre" : "Pause";
+      }
+
+      const cap = bas.capture_en_attente;
+      if (cap && captureAffichee !== cap.id_demande) {
+        captureAffichee = cap.id_demande;
+        document.getElementById("capture-texte").innerText = `${cap.nom_chasseur} dit t'avoir capturé. C'est vrai ?`;
+        document.getElementById("capture-modal").style.display = "flex";
+        if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
+      } else if (!cap && captureAffichee) {
+        document.getElementById("capture-modal").style.display = "none";
+        captureAffichee = null;
+      }
+
+      if (phase === "FIN" && !finAffichee) {
+        finAffichee = true;
+        document.getElementById("fin-texte").innerText = `Vainqueurs : ${bas.gagnant || "-"}\n${bas.motif_fin || ""}`;
+        document.getElementById("fin-modal").style.display = "flex";
+      }
+
+      // Zone actuelle
+      const z = data.centre_carte.zone_jeu;
+      const couleur = z.couleur === "ORANGE" ? ORANGE : VERT;
+      if (!cercleZone) {
+        cercleZone = L.circle([z.centre.lat, z.centre.lon], { radius: z.diametre_m / 2, color: couleur, fillOpacity: 0.08, weight: 3 }).addTo(map);
+      } else {
+        cercleZone.setLatLng([z.centre.lat, z.centre.lon]);
+        cercleZone.setRadius(z.diametre_m / 2);
+        cercleZone.setStyle({ color: couleur });
+      }
+
+      // Prochaine zone
+      const pz = data.centre_carte.prochaine_zone;
+      if (pz) {
+        if (!cercleProchaine) {
+          cercleProchaine = L.circle([pz.centre.lat, pz.centre.lon], {
+            radius: pz.diametre_m / 2, color: "#ffffff", dashArray: "8 8", fill: false, weight: 3
+          }).addTo(map);
+        } else {
+          cercleProchaine.setLatLng([pz.centre.lat, pz.centre.lon]);
+          cercleProchaine.setRadius(pz.diametre_m / 2);
+        }
+      } else if (cercleProchaine) {
+        map.removeLayer(cercleProchaine);
+        cercleProchaine = null;
+      }
+
+      // Position perso
+      const pos = data.centre_carte.position_personnelle;
+      if (pos) {
+        dernierePos = pos;
+        if (!marqueurJoueur) {
+          marqueurJoueur = L.marker([pos.lat, pos.lon], { icon: iconeMoi }).addTo(map);
+          map.setView([pos.lat, pos.lon], 16);
+        } else {
+          marqueurJoueur.setLatLng([pos.lat, pos.lon]);
+        }
+      }
+
+      // Révélations (chasseurs)
+      cerclesFugitifs.forEach(c => map.removeLayer(c));
+      cerclesFugitifs = [];
+      (data.centre_carte.positions_revelees_equipe || []).forEach(rev => {
+        const c = L.circle([rev.centre_approximatif.lat, rev.centre_approximatif.lon], {
+          radius: rev.rayon_incertitude_m,
+          color: rev.est_ancienne ? "#8e8e93" : ROUGE,
+          fillOpacity: rev.est_ancienne ? 0.1 : 0.3
+        }).bindPopup(`${escapeHtml(rev.nom_fugitif)} (${rev.est_ancienne ? "Ancienne" : "Récente"})`).addTo(map);
+        cerclesFugitifs.push(c);
+      });
+
+      // Corrompus (visibles par les chasseurs et les corrompus uniquement)
+      window.marqueursAllies = window.marqueursAllies || [];
+      window.marqueursAllies.forEach(m => map.removeLayer(m));
+      window.marqueursAllies = (data.centre_carte.corrompus_allies || []).map(a =>
+        L.marker([a.lat, a.lon], { icon: L.divIcon({ className: "", html: '<div class="ally"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }) })
+          .bindPopup(`${escapeHtml(a.nom)} (corrompu)`).addTo(map)
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Connexion / GPS / écran allumé
+    // ------------------------------------------------------------------
+    document.getElementById("pin-admin").addEventListener("input", (() => {
+      let timer = null;
+      return (e) => {
+        clearTimeout(timer);
+        const pin = e.target.value.trim();
+        if (pin.length < 4) return;
+        timer = setTimeout(() => {
+          fetch(`/info-partie?pin=${encodeURIComponent(pin)}`)
+            .then(r => r.json())
+            .then(data => {
+              if (data.code_participation) {
+                document.getElementById("code").value = data.code_participation;
+                document.getElementById("code-info").innerText = `Mode Admin — Code partie : ${data.code_participation}`;
+                document.getElementById("code-info").style.color = "var(--green)";
+              }
+            })
+            .catch(() => {});
+        }, 700);
+      };
+    })());
 
     function rejoindre() {
       const nom = document.getElementById("nom").value.trim();
@@ -638,36 +479,69 @@
       const pinAdmin = document.getElementById("pin-admin").value.trim();
       if (!nom || (!code && !pinAdmin)) return alert("Remplis ton pseudo et le code (ou ton PIN Admin).");
 
-      envoyerAction({ action: "rejoindre", nom, code, pin_admin: pinAdmin });
-      document.getElementById("login-modal").style.display = "none";
-      setTimeout(() => map.invalidateSize(), 150);
+      nomEnAttente = nom;
+      codeEnAttente = code;
 
+      if (!envoyerAction({ action: "rejoindre", nom, code, pin_admin: pinAdmin })) {
+        return alert("Connexion au serveur en cours, réessaie dans une seconde.");
+      }
+      demarrerGPS();
+      garderEcranAllume();
+    }
+
+    function envoyerGPS() {
+      if (derniereCoords && (Date.now() - derniereCoords.ts) < 120000) {
+        envoyerAction({
+          action: "gps",
+          lat: derniereCoords.lat,
+          lon: derniereCoords.lon,
+          precision: derniereCoords.precision
+        });
+      }
+    }
+
+    function demarrerGPS() {
       if (!("geolocation" in navigator)) {
         return alert("Ce navigateur ne supporte pas la géolocalisation.");
       }
+      if (gpsWatchId !== null) return;
 
-      if (gpsWatchId === null) {
-        gpsWatchId = navigator.geolocation.watchPosition(
-          (p) => {
-            derniereCoords = {
-              lat: p.coords.latitude,
-              lon: p.coords.longitude,
-              precision: p.coords.accuracy,
-              ts: Date.now(),
-              envoye: false
-            };
-            envoyerGPS();
-          },
-          (err) => {
-            if (err.code === 1 && !alertePermissionAffichee) {
-              alertePermissionAffichee = true;
-              alert("Accès GPS refusé : touche 'AA' dans la barre Safari > Réglages du site web > Position > Autoriser.");
-            }
-          },
-          { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
-        );
-      }
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (p) => {
+          derniereCoords = {
+            lat: p.coords.latitude,
+            lon: p.coords.longitude,
+            precision: p.coords.accuracy,
+            ts: Date.now()
+          };
+          envoyerGPS();
+        },
+        (err) => {
+          if (err.code === 1 && !alertePermissionAffichee) {
+            alertePermissionAffichee = true;
+            alert("Accès GPS refusé : touche 'AA' dans la barre Safari > Réglages du site web > Position > Autoriser.");
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
+      );
     }
+
+    // Renvoie la dernière position toutes les 5 s même sans nouveau fix (sinon "GPS perdu" à l'arrêt)
+    setInterval(envoyerGPS, 5000);
+
+    async function garderEcranAllume() {
+      try {
+        if ("wakeLock" in navigator && !wakeLock) {
+          wakeLock = await navigator.wakeLock.request("screen");
+          wakeLock.addEventListener("release", () => { wakeLock = null; });
+        }
+      } catch (e) {}
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && rejoint) garderEcranAllume();
+    });
+
+    connecterWS();
   </script>
 </body>
 </html>
