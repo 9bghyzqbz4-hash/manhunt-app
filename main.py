@@ -1,92 +1,173 @@
+"""
+MANHUNT — serveur web (FastAPI + WebSocket).
+
+Lancement :   uvicorn main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
+Variable d'environnement conseillée :  CODE_PIN_ADMIN  (6 chiffres ou plus)
+"""
 import asyncio
 import json
 import logging
+import math
 import os
+import re
 import secrets
 import time
+from collections import deque
 from contextlib import asynccontextmanager
-from enum import Enum
 from pathlib import Path
-from typing import Dict, List
+from typing import Deque, Dict, List
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from manhunt_server import Coordonnees, PartieManhunt
+from manhunt_server import ConfigJeu, Coordonnees, PartieManhunt, nettoyer_texte
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("manhunt")
 
+# --------------------------------------------------------------------------
+# Configuration
+# --------------------------------------------------------------------------
 CODE_PIN_ADMIN = (os.environ.get("CODE_PIN_ADMIN") or "").strip()
-INDEX_PATH = Path(__file__).parent / "index.html"
+if not CODE_PIN_ADMIN:
+    CODE_PIN_ADMIN = "".join(secrets.choice("0123456789") for _ in range(6))
+    logger.warning("CODE_PIN_ADMIN non défini : PIN temporaire généré pour ce démarrage = %s", CODE_PIN_ADMIN)
+elif len(CODE_PIN_ADMIN) < 6:
+    logger.warning("CODE_PIN_ADMIN fait moins de 6 caractères : choisis-en un plus long.")
+
+# Si renseigné (ex. "monjeu.onrender.com"), seules ces origines peuvent ouvrir le WebSocket.
+ORIGINES_AUTORISEES = {o.strip().lower() for o in (os.environ.get("MANHUNT_ORIGINES") or "").split(",") if o.strip()}
+
+_dossier = Path(__file__).parent
+INDEX_PATH = next((p for p in (_dossier / "index.html", _dossier / "Index.html") if p.exists()), _dossier / "index.html")
 
 CENTRE_DEFAUT = Coordonnees(48.2973, 4.0744)
 POINTS_VALIDES = [
-    Coordonnees(48.2975, 4.0748),
-    Coordonnees(48.2969, 4.0740),
-    Coordonnees(48.2971, 4.0742),
-    Coordonnees(48.2980, 4.0750),
+    Coordonnees(48.2975, 4.0748), Coordonnees(48.2969, 4.0740),
+    Coordonnees(48.2971, 4.0742), Coordonnees(48.2980, 4.0750),
 ]
+
+ID_JOUEUR_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+TAILLE_MAX_MESSAGE = 2048
+MESSAGES_MAX_PAR_FENETRE = 80
+FENETRE_MESSAGES_SEC = 10.0
+
+
+def _env_float(nom: str, defaut: float) -> float:
+    try:
+        return float(os.environ[nom])
+    except (KeyError, ValueError):
+        return defaut
+
+
+def creer_config() -> ConfigJeu:
+    """Les durées peuvent être raccourcies par variables d'environnement (utile pour tester)."""
+    cfg = ConfigJeu()
+    cfg.duree_avance_sec = _env_float("MANHUNT_AVANCE_SEC", cfg.duree_avance_sec)
+    cfg.duree_chasse_sec = _env_float("MANHUNT_CHASSE_SEC", cfg.duree_chasse_sec)
+    cfg.intervalle_revelation_sec = _env_float("MANHUNT_REVELATION_SEC", cfg.intervalle_revelation_sec)
+    cfg.intervalle_reduction_sec = _env_float("MANHUNT_REDUCTION_SEC", cfg.intervalle_reduction_sec)
+    return cfg
 
 
 def creer_nouvelle_partie() -> PartieManhunt:
-    return PartieManhunt(centre_initial=CENTRE_DEFAUT, points_valides_carte=POINTS_VALIDES)
+    return PartieManhunt(centre_initial=CENTRE_DEFAUT, points_valides_carte=POINTS_VALIDES, config=creer_config())
 
 
-partie = creer_nouvelle_partie()
-connexions_actives: Dict[str, WebSocket] = {}
+class Serveur:
+    """Tout l'état mutable du serveur au même endroit (plus de variable globale réaffectée)."""
+
+    def __init__(self):
+        self.partie: PartieManhunt = creer_nouvelle_partie()
+        self.connexions: Dict[str, WebSocket] = {}
+
+
+srv = Serveur()
+
 
 # --------------------------------------------------------------------------
-# Protection basique contre le brute-force du PIN admin
+# Protection anti-brute-force (PIN admin et code de partie)
 # --------------------------------------------------------------------------
-MAX_ECHECS_PIN = 8
-FENETRE_ECHECS_SEC = 60
-_echecs_pin: Dict[str, List[float]] = {}
+class Limiteur:
+    def __init__(self, max_par_ip: int, max_global: int, fenetre_sec: float):
+        self.max_par_ip, self.max_global, self.fenetre = max_par_ip, max_global, fenetre_sec
+        self.par_ip: Dict[str, List[float]] = {}
+        self.global_: List[float] = []
+
+    def _purge(self, now: float, ip: str):
+        self.par_ip[ip] = [t for t in self.par_ip.get(ip, []) if now - t < self.fenetre]
+        self.global_ = [t for t in self.global_ if now - t < self.fenetre]
+        if len(self.par_ip) > 5000:  # évite une croissance sans fin
+            self.par_ip = {k: v for k, v in self.par_ip.items() if v}
+
+    def bloque(self, ip: str) -> bool:
+        now = time.time()
+        self._purge(now, ip)
+        return len(self.par_ip[ip]) >= self.max_par_ip or len(self.global_) >= self.max_global
+
+    def echec(self, ip: str):
+        now = time.time()
+        self.par_ip.setdefault(ip, []).append(now)
+        self.global_.append(now)
+
+
+limiteur_pin = Limiteur(max_par_ip=8, max_global=40, fenetre_sec=60)
+limiteur_code = Limiteur(max_par_ip=12, max_global=120, fenetre_sec=60)
 
 
 def verifier_pin(pin: str, ip: str) -> bool:
     pin = (pin or "").strip()
-    if not CODE_PIN_ADMIN or not pin:
-        return False
-    now = time.time()
-    recents = [t for t in _echecs_pin.get(ip, []) if now - t < FENETRE_ECHECS_SEC]
-    _echecs_pin[ip] = recents
-    if len(recents) >= MAX_ECHECS_PIN:
+    if not pin or limiteur_pin.bloque(ip):
         return False
     ok = secrets.compare_digest(pin.encode("utf-8"), CODE_PIN_ADMIN.encode("utf-8"))
     if not ok:
-        recents.append(now)
+        limiteur_pin.echec(ip)
     return ok
-
-
-def en_json(o):
-    if isinstance(o, Enum):
-        return o.value
-    if hasattr(o, "__dict__"):
-        return o.__dict__
-    raise TypeError(f"Non sérialisable : {type(o)}")
 
 
 # --------------------------------------------------------------------------
 # Boucle serveur (1 Hz)
 # --------------------------------------------------------------------------
+async def _envoyer(id_joueur: str, ws: WebSocket, texte: str, total_notifs: int, partie: PartieManhunt):
+    try:
+        await asyncio.wait_for(ws.send_text(texte), timeout=4.0)
+        partie.marquer_notifications_envoyees(id_joueur, total_notifs)
+    except Exception:
+        # Client mort ou trop lent : on ferme, le nettoyage se fait dans le endpoint
+        try:
+            await ws.close()
+        except Exception:
+            pass
+
+
+def construire_etat(partie: PartieManhunt, id_joueur: str) -> tuple:
+    etat = partie.obtenir_etat_interface_joueur(id_joueur)
+    est_admin = id_joueur == partie.organisateur_id
+    etat["bas_ecran"]["est_admin"] = est_admin
+    etat["bas_ecran"]["code_partie"] = partie.code_participation if est_admin else None
+    etat["admin"] = partie.roster_admin() if est_admin else None
+    notifs, total = partie.recuperer_notifications(id_joueur)
+    etat["notifications"] = notifs
+    return json.dumps(etat, separators=(",", ":")), total
+
+
 async def boucle_serveur():
     while True:
         try:
+            partie = srv.partie
             partie.tick()
-            for id_joueur, ws in list(connexions_actives.items()):
+            envois = []
+            for id_joueur, ws in list(srv.connexions.items()):
                 if id_joueur not in partie.joueurs:
                     continue
                 try:
-                    etat = partie.obtenir_etat_interface_joueur(id_joueur)
-                    etat["bas_ecran"]["est_admin"] = (id_joueur == partie.organisateur_id)
-                    etat["bas_ecran"]["code_partie"] = partie.code_participation
-                    notifs, total = partie.recuperer_notifications(id_joueur)
-                    etat["notifications"] = notifs
-                    await ws.send_text(json.dumps(etat, default=en_json))
-                    partie.marquer_notifications_envoyees(id_joueur, total)
+                    texte, total = construire_etat(partie, id_joueur)
+                    envois.append(_envoyer(id_joueur, ws, texte, total, partie))
                 except Exception:
-                    logger.exception("Erreur d'envoi à %s", id_joueur)
+                    logger.exception("Erreur de construction d'état pour %s", id_joueur)
+            if envois:
+                await asyncio.gather(*envois)
         except Exception:
             logger.exception("Erreur dans la boucle serveur")
         await asyncio.sleep(1)
@@ -99,108 +180,167 @@ async def lifespan(app: FastAPI):
     tache.cancel()
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://unpkg.com; "
+    "style-src 'self' 'unsafe-inline' https://unpkg.com; "
+    "img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com; "
+    "connect-src 'self' ws: wss:; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
 
 
 @app.get("/")
 async def accueil():
-    return HTMLResponse(INDEX_PATH.read_text(encoding="utf-8"))
+    try:
+        html = INDEX_PATH.read_text(encoding="utf-8")
+    except OSError:
+        return HTMLResponse("index.html introuvable à côté de main.py", status_code=500)
+    return HTMLResponse(html, headers={
+        "Content-Security-Policy": CSP,
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store",
+        "Permissions-Policy": "geolocation=(self)",
+    })
 
 
-@app.get("/info-partie")
-async def info_partie(request: Request, pin: str = ""):
-    ip = request.client.host if request.client else "?"
-    if not verifier_pin(pin, ip):
-        return JSONResponse({"erreur": "Code PIN admin incorrect"}, status_code=403)
-    return {
-        "id_partie": partie.id_partie,
-        "code_participation": partie.code_participation,
-        "joueurs_inscrits": len(partie.joueurs),
-    }
+@app.get("/healthz")
+async def healthz():
+    return JSONResponse({"ok": True})
 
 
 # --------------------------------------------------------------------------
 # Inscription / reconnexion
 # --------------------------------------------------------------------------
+async def reponse_info(ws: WebSocket, **champs):
+    await ws.send_text(json.dumps(champs))
+
+
 async def traiter_rejoindre(websocket: WebSocket, id_joueur: str, data: dict, ip: str):
-    nom = str(data.get("nom", "")).strip()[:20]
+    partie = srv.partie
+    nom = nettoyer_texte(data.get("nom", ""), 20)
     if not nom:
         raise ValueError("Pseudo requis.")
 
-    est_admin = verifier_pin(str(data.get("pin_admin", "")), ip)
-    code_saisi = str(data.get("code", "")).strip().upper()
-    code_a_utiliser = partie.code_participation if est_admin else code_saisi
+    est_admin = verifier_pin(str(data.get("pin_admin", ""))[:64], ip)
+    code_saisi = str(data.get("code", "")).strip().upper()[:12]
 
-    if code_a_utiliser != partie.code_participation:
-        raise ValueError("Code de partie invalide.")
+    if not est_admin:
+        if limiteur_code.bloque(ip):
+            raise ValueError("Trop d'essais, patiente une minute.")
+        if code_saisi != partie.code_participation:
+            limiteur_code.echec(ip)
+            raise ValueError("Code de partie invalide.")
 
-    # 1. Reconnexion si le joueur existait déjà (même ID ou même pseudo)
-    joueur_existant = partie.joueurs.get(id_joueur)
-    if not joueur_existant:
+    existant = partie.joueurs.get(id_joueur)
+
+    # L'admin (PIN valide) qui a perdu sa session peut récupérer SON emplacement par pseudo.
+    if est_admin and not existant:
         for ancien_id, j in list(partie.joueurs.items()):
-            if j.nom.lower() == nom.lower():
-                if ancien_id in connexions_actives:
-                    raise ValueError("Ce pseudo est déjà utilisé par un joueur connecté.")
+            if j.nom.lower() == nom.lower() and ancien_id not in srv.connexions:
                 partie.joueurs[id_joueur] = partie.joueurs.pop(ancien_id)
                 j.id_joueur = id_joueur
-                if partie.organisateur_id == ancien_id:
-                    partie.organisateur_id = id_joueur
-                joueur_existant = j
+                existant = j
                 break
 
-    if joueur_existant:
+    # Dans le salon (aucun rôle distribué), un joueur déconnecté peut reprendre son pseudo.
+    # Jamais l'emplacement de l'organisateur, et jamais en cours de partie.
+    if not existant and partie.phase.name == "PREPARATION":
+        for ancien_id, j in list(partie.joueurs.items()):
+            if j.nom.lower() == nom.lower() and not j.connecte and ancien_id != partie.organisateur_id \
+                    and ancien_id not in srv.connexions:
+                partie.retirer_joueur_salon(ancien_id)
+                break
+
+    if existant:
         partie.gerer_reconnexion(id_joueur)
         if est_admin:
             partie.organisateur_id = id_joueur
-        msg = (
-            f"Reconnexion réussie ! Code joueurs : {partie.code_participation}"
-            if est_admin
-            else f"Bon retour dans la partie, {joueur_existant.nom} !"
-        )
-        await websocket.send_text(json.dumps({
-            "info": msg,
-            "rejoint": True,
-            "is_admin": (id_joueur == partie.organisateur_id),
-            "code_partie": partie.code_participation,
-        }))
-        return
+        msg = (f"Reconnexion réussie ! Code joueurs : {partie.code_participation}"
+               if est_admin else f"Bon retour dans la partie, {existant.nom} !")
+    else:
+        if len(partie.joueurs) == 0 and not est_admin:
+            raise PermissionError("Attends que l'administrateur ouvre le salon.")
+        msg = partie.rejoindre_salon(id_joueur=id_joueur, nom=nom, code_saisi=partie.code_participation,
+                                     consentement_gps=True)
+        if est_admin:
+            partie.organisateur_id = id_joueur
+            msg = f"Salon ouvert ! Code à donner aux joueurs : {partie.code_participation}"
 
-    # 2. Nouvelle inscription
-    if len(partie.joueurs) == 0 and not est_admin:
-        raise PermissionError("Attends que l'administrateur ouvre le salon.")
-
-    msg = partie.rejoindre_salon(
-        id_joueur=id_joueur,
-        nom=nom,
-        code_saisi=code_a_utiliser,
-        consentement_gps=True,
-    )
-    if est_admin:
-        partie.organisateur_id = id_joueur
-        msg = f"Salon ouvert ! Code à donner aux joueurs : {partie.code_participation}"
-
-    await websocket.send_text(json.dumps({
-        "info": msg,
-        "rejoint": True,
-        "is_admin": est_admin,
-        "code_partie": partie.code_participation,
-    }))
+    est_org = id_joueur == partie.organisateur_id
+    await reponse_info(websocket, info=msg, rejoint=True, is_admin=est_org,
+                       code_partie=partie.code_participation if est_org else None)
 
 
 # --------------------------------------------------------------------------
 # WebSocket
 # --------------------------------------------------------------------------
+def origine_ok(ws: WebSocket) -> bool:
+    if not ORIGINES_AUTORISEES:
+        return True
+    origin = ws.headers.get("origin")
+    if not origin:
+        return True
+    return (urlparse(origin).netloc or "").lower() in ORIGINES_AUTORISEES
+
+
+def lire_gps(data: dict):
+    """Valide strictement un message GPS. Renvoie None s'il est invalide."""
+    try:
+        lat, lon = float(data["lat"]), float(data["lon"])
+        precision = float(data.get("precision", 999.0))
+        age = float(data.get("age", 0.0))
+        fix_id = data.get("fix_id")
+        fix_id = float(fix_id) if fix_id is not None else None
+    except (KeyError, TypeError, ValueError):
+        return None
+    for v in (lat, lon, precision, age) + ((fix_id,) if fix_id is not None else ()):
+        if not math.isfinite(v):
+            return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180) or precision < 0:
+        return None
+    return Coordonnees(lat, lon), precision, max(0.0, age), fix_id
+
+
 @app.websocket("/ws/{id_joueur}")
 async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
-    global partie
+    if not ID_JOUEUR_RE.match(id_joueur) or not origine_ok(websocket):
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
-    connexions_actives[id_joueur] = websocket
-    partie.gerer_reconnexion(id_joueur)
+
+    # Une nouvelle connexion avec le même identifiant remplace l'ancienne (rechargement, réseau changé)
+    ancienne = srv.connexions.get(id_joueur)
+    srv.connexions[id_joueur] = websocket
+    if ancienne is not None:
+        try:
+            await ancienne.close(code=1000)
+        except Exception:
+            pass
+
+    srv.partie.gerer_reconnexion(id_joueur)
     ip = websocket.client.host if websocket.client else "?"
+    fenetre: Deque[float] = deque()
+    session_inconnue_signalee = False
 
     try:
         while True:
             brut = await websocket.receive_text()
+
+            # Anti-flood : taille et fréquence
+            now = time.monotonic()
+            fenetre.append(now)
+            while fenetre and now - fenetre[0] > FENETRE_MESSAGES_SEC:
+                fenetre.popleft()
+            if len(fenetre) > MESSAGES_MAX_PAR_FENETRE:
+                await websocket.close(code=1008)
+                return
+            if len(brut) > TAILLE_MAX_MESSAGE:
+                continue
             try:
                 data = json.loads(brut)
             except json.JSONDecodeError:
@@ -208,6 +348,7 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
             if not isinstance(data, dict):
                 continue
             action = data.get("action")
+            partie = srv.partie
 
             try:
                 if action == "rejoindre":
@@ -216,22 +357,20 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                     except WebSocketDisconnect:
                         raise
                     except Exception as e:
-                        await websocket.send_text(json.dumps({"info": f"Erreur : {e}", "rejoint": False}))
+                        await reponse_info(websocket, info=f"Erreur : {e}", rejoint=False, erreur=True)
+
+                elif id_joueur not in partie.joueurs:
+                    # Toute autre action exige d'être inscrit (ex. serveur redémarré, partie réinitialisée).
+                    # On ne le signale qu'une fois par connexion pour ne pas inonder le client.
+                    if not session_inconnue_signalee:
+                        session_inconnue_signalee = True
+                        await reponse_info(websocket, info="Session inconnue : rejoins la partie.", rejoint=False)
 
                 elif action == "gps":
-                    try:
-                        lat = float(data["lat"])
-                        lon = float(data["lon"])
-                        precision = float(data.get("precision", 10.0))
-                    except (KeyError, TypeError, ValueError):
-                        continue
-                    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-                        continue
-                    partie.recevoir_position_gps(
-                        id_joueur=id_joueur,
-                        coords=Coordonnees(lat, lon),
-                        precision_m=precision,
-                    )
+                    lu = lire_gps(data)
+                    if lu is not None:
+                        coords, precision, age, fix_id = lu
+                        partie.recevoir_position_gps(id_joueur, coords, precision, age, fix_id)
 
                 elif action == "lancer":
                     partie.lancer_partie(id_joueur)
@@ -240,28 +379,27 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                     partie.basculer_pause(id_joueur)
 
                 elif action == "capture":
-                    msg = partie.capturer_plus_proche(id_joueur)
-                    await websocket.send_text(json.dumps({"info": msg}))
+                    await reponse_info(websocket, info=partie.capturer_plus_proche(id_joueur))
 
                 elif action == "trahir":
-                    msg = partie.trahir(id_joueur)
-                    await websocket.send_text(json.dumps({"info": msg}))
+                    await reponse_info(websocket, info=partie.trahir(id_joueur))
 
                 elif action == "confirmer_capture":
                     partie.confirmer_capture_fugitif(
-                        str(data.get("id_demande", "")),
-                        id_joueur,
-                        bool(data.get("accepte")),
+                        str(data.get("id_demande", ""))[:64], id_joueur, bool(data.get("accepte")),
                     )
 
                 elif action == "reset":
                     if id_joueur == partie.organisateur_id:
-                        partie = creer_nouvelle_partie()
-                        for ws in list(connexions_actives.values()):
+                        srv.partie = creer_nouvelle_partie()
+                        logger.info("Partie réinitialisée par l'organisateur")
+                        for ws in list(srv.connexions.values()):
                             try:
                                 await ws.send_text(json.dumps({"reset": True}))
                             except Exception:
                                 pass
+                    else:
+                        await reponse_info(websocket, info="Erreur : réservé à l'organisateur.", erreur=True)
 
                 elif action == "sos":
                     partie.declencher_sos(id_joueur, str(data.get("message", "Urgence"))[:100])
@@ -269,18 +407,20 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                 elif action == "abandon":
                     partie.abandonner_partie(id_joueur)
 
+                # "ping" et actions inconnues : ignorées volontairement
+
             except WebSocketDisconnect:
                 raise
             except Exception as e:
-                await websocket.send_text(json.dumps({"info": f"Erreur : {e}"}))
+                await reponse_info(websocket, info=f"Erreur : {e}", erreur=True)
 
     except WebSocketDisconnect:
         pass
     except Exception:
-        logger.exception("Erreur websocket (%s)", id_joueur)
+        logger.exception("Erreur websocket (%s)", id_joueur[:6])
     finally:
         # Si le joueur a rechargé la page, la nouvelle connexion a déjà remplacé celle-ci :
         # on ne doit surtout pas le marquer déconnecté.
-        if connexions_actives.get(id_joueur) is websocket:
-            connexions_actives.pop(id_joueur, None)
-            partie.gerer_deconnexion(id_joueur)
+        if srv.connexions.get(id_joueur) is websocket:
+            srv.connexions.pop(id_joueur, None)
+            srv.partie.gerer_deconnexion(id_joueur)
