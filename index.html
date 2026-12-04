@@ -20,7 +20,7 @@
       --bottom-h: 200px;
     }
     @media (prefers-color-scheme: dark) {
-      :root {
+      :root:not(.clair) {
         --bg: #000; --card: #1c1c1e;
         --glass: rgba(28,28,30,.78);
         --text: #fff; --text2: rgba(235,235,245,.65);
@@ -29,11 +29,13 @@
         --shadow: 0 8px 30px rgba(0,0,0,.5);
       }
     }
-    /* Mode plein soleil : contraste maximal, fonds opaques */
-    :root.soleil {
-      --bg: #fff; --card: #fff; --glass: #ffffff; --text: #000; --text2: #1c1c1e;
-      --fill: #e5e5ea; --sep: #8e8e93; --blue: #0051d4; --green: #00802b; --red: #c40000; --orange: #b35c00;
-      --purple: #7a22b0; --indigo: #3634a3; --shadow: 0 0 0 2px #000;
+    /* Thème forcé « sombre » (le thème « clair » est le défaut ; « auto » suit le téléphone) */
+    :root.sombre {
+      --bg: #000; --card: #1c1c1e; --glass: rgba(28,28,30,.78);
+      --text: #fff; --text2: rgba(235,235,245,.65);
+      --fill: rgba(120,120,128,.32); --sep: rgba(84,84,88,.6);
+      --blue: #0a84ff; --green: #30d158; --red: #ff453a; --orange: #ff9f0a; --purple: #bf5af2; --indigo: #5e5ce6;
+      --shadow: 0 8px 30px rgba(0,0,0,.5);
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -218,7 +220,7 @@
         <p>Le bouton SOS prévient tout le monde avec ta position. Joue prudemment : routes, voitures et propriétés privées ne font pas partie du jeu.</p>
       </div>
       <div class="stack">
-        <button class="btn-center" onclick="basculerSoleil()">☀️ Mode plein soleil</button>
+        <button class="btn-center" id="btn-theme" onclick="basculerTheme()">🌙 Thème : Auto</button>
         <button class="btn-center" onclick="fermerModal('aide-modal')">Fermer</button>
       </div>
     </div>
@@ -237,10 +239,11 @@
         <div class="champ"><span>Avance des fugitifs (min)</span><input id="r-avance" type="number" min="1" max="30" step="0.5"></div>
         <div class="champ"><span>Durée de la chasse (min)</span><input id="r-chasse" type="number" min="10" max="180" step="5"></div>
         <div class="champ"><span>Révélation GPS toutes les (min)</span><input id="r-revel" type="number" min="1" max="15" step="0.5"></div>
+        <div class="champ"><span>Rayon du cercle de révélation (m)</span><input id="r-rayon" type="number" min="30" max="200" step="10"></div>
         <div class="champ"><span>Diamètre de la zone (m)</span><input id="r-diam" type="number" min="200" max="3000" step="50"></div>
         <div class="champ"><span>L'organisateur joue</span><input id="r-adminjoue" type="checkbox"></div>
         <div class="champ"><span>Événements aléatoires</span><input id="r-even" type="checkbox"></div>
-        <p style="color:var(--text2);font-size:12px;margin:6px 0 10px;">En partie, tu peux seulement prolonger la chasse, changer le rythme des révélations et activer les événements. La zone se réduit à 1/4, 2/4 et 3/4 de la chasse.</p>
+        <p style="color:var(--text2);font-size:12px;margin:6px 0 10px;">En partie, tu peux seulement prolonger la chasse, changer le rythme et le rayon des révélations, et activer les événements. La zone se réduit à 1/4, 2/4 et 3/4 de la chasse.</p>
         <button class="btn-start" style="width:100%;" onclick="envoyerReglages()">Enregistrer</button>
       </div>
       <div class="aide" id="onglet-journal" style="display:none;"></div>
@@ -347,7 +350,7 @@
 
     $("nom").value = localStorage.getItem("manhunt_nom") || "";
     $("code").value = localStorage.getItem("manhunt_code") || "";
-    if (localStorage.getItem("manhunt_soleil") === "1") document.documentElement.classList.add("soleil");
+    appliquerTheme(localStorage.getItem("manhunt_theme") || "auto");
 
     // ------------------------------------------------------------------
     // Utilitaires
@@ -366,9 +369,21 @@
     function noeudTexte(t) { const s = document.createElement("span"); s.textContent = t; return s; }
     function ouvrirModal(id) { $(id).style.display = "flex"; }
     function fermerModal(id) { $(id).style.display = "none"; }
-    function basculerSoleil() {
-      const actif = document.documentElement.classList.toggle("soleil");
-      localStorage.setItem("manhunt_soleil", actif ? "1" : "0");
+    // Thème : Auto (suit le téléphone) -> Sombre -> Clair
+    const THEMES = ["auto", "sombre", "clair"];
+    function appliquerTheme(t) {
+      const r = document.documentElement.classList;
+      r.remove("sombre", "clair");
+      if (t === "sombre") r.add("sombre");
+      if (t === "clair") r.add("clair");
+      const lib = { auto: "Auto", sombre: "Sombre", clair: "Clair" }[t];
+      const b = $("btn-theme"); if (b) b.innerText = (t === "clair" ? "☀️" : "🌙") + " Thème : " + lib;
+    }
+    function basculerTheme() {
+      const actuel = localStorage.getItem("manhunt_theme") || "auto";
+      const suivant = THEMES[(THEMES.indexOf(actuel) + 1) % THEMES.length];
+      localStorage.setItem("manhunt_theme", suivant);
+      appliquerTheme(suivant);
     }
     function basculerModeAdmin() {
       modeAdmin = !modeAdmin;
@@ -533,14 +548,14 @@
     function remplirReglages() {
       const r = dernierAdmin && dernierAdmin.reglages; if (!r) return;
       $("r-avance").value = r.avance_min; $("r-chasse").value = r.chasse_min; $("r-revel").value = r.revelation_min;
-      $("r-diam").value = r.diametre_m; $("r-adminjoue").checked = r.admin_joue; $("r-even").checked = r.evenements;
+      $("r-diam").value = r.diametre_m; $("r-rayon").value = r.rayon_revelation_m; $("r-adminjoue").checked = r.admin_joue; $("r-even").checked = r.evenements;
       const salon = phaseCourante === "PREPARATION";
       ["r-avance", "r-diam", "r-adminjoue"].forEach((id) => { $(id).disabled = !salon; });
     }
     function envoyerReglages() {
       envoyerAction({ action: "reglages", valeurs: {
         avance_min: parseFloat($("r-avance").value), chasse_min: parseFloat($("r-chasse").value),
-        revelation_min: parseFloat($("r-revel").value), diametre_m: parseFloat($("r-diam").value),
+        revelation_min: parseFloat($("r-revel").value), rayon_revelation_m: parseFloat($("r-rayon").value), diametre_m: parseFloat($("r-diam").value),
         admin_joue: $("r-adminjoue").checked, evenements: $("r-even").checked,
       } });
     }
