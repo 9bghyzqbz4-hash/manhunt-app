@@ -33,7 +33,8 @@ class ConfigJeu:
     duree_avance_sec: float = 5 * 60            # avance des fugitifs
     duree_chasse_sec: float = 60 * 60           # chasse officielle
     intervalle_revelation_sec: float = 5 * 60   # révélation GPS toutes les 5 min
-    intervalle_reduction_sec: float = 15 * 60   # réductions de zone à 15, 30, 45 min
+    intervalle_reduction_sec: float = 15 * 60   # une réduction de zone COMMENCE à 15, 30, 45 min
+    duree_reduction_sec: float = 5 * 60         # la zone rétrécit progressivement pendant ce temps (style Fortnite)
     nb_reductions: int = 3
     diametre_initial_m: float = 800.0
     diametre_minimal_m: float = 100.0
@@ -227,6 +228,11 @@ class ZoneDeJeu:
     couleur: str = "VERT"
     prochain_centre: Optional[Coordonnees] = None
     prochain_diametre: Optional[float] = None
+    # Réduction progressive en cours (None = zone stable). Le temps est en secondes de chasse écoulées (pauses déduites).
+    depart_centre: Optional[Coordonnees] = None
+    depart_diametre: Optional[float] = None
+    reduction_debut: Optional[float] = None
+    reduction_duree: float = 0.0
 
 
 def nettoyer_texte(s: object, max_len: int) -> str:
@@ -823,7 +829,50 @@ class PartieManhunt:
         else:
             self.zone.prochain_centre = random.choice(candidats)
 
+    def _demarrer_reduction_zone(self, ecoule_chasse: float):
+        """Lance le rétrécissement progressif vers la prochaine zone (le cercle blanc en pointillés)."""
+        z = self.zone
+        if z.reduction_debut is not None:  # sécurité : une réduction précédente encore en cours est terminée d'abord
+            self._appliquer_reduction_zone()
+        if not (z.prochain_centre and z.prochain_diametre):
+            return
+        # La durée ne dépasse jamais la moitié de l'intervalle entre deux paliers (évite tout chevauchement)
+        duree = min(self.config.duree_reduction_sec, self.config.intervalle_reduction_sec * 0.5)
+        if duree < 1.0:
+            self._appliquer_reduction_zone()
+            return
+        z.depart_centre = z.centre
+        z.depart_diametre = z.diametre
+        z.reduction_debut = ecoule_chasse
+        z.reduction_duree = duree
+        z.couleur = "ORANGE"  # le cercle cible reste affiché pendant que la zone rétrécit
+        self._journal(f"La zone commence à rétrécir ({int(z.diametre)} m → {int(z.prochain_diametre)} m).")
+        self._notifier_tous(
+            f"La zone rétrécit maintenant ! Rejoignez le cercle en pointillés ({_mmss(duree)} pour y arriver).",
+            critique=True,
+        )
+
+    def _avancer_reduction_zone(self, ecoule_chasse: float):
+        """Appelé à chaque tick : place le cercle actuel entre la zone de départ et la zone cible."""
+        z = self.zone
+        if z.reduction_debut is None or z.depart_centre is None or z.depart_diametre is None \
+                or not z.prochain_centre or not z.prochain_diametre or z.reduction_duree <= 0:
+            return
+        k = (ecoule_chasse - z.reduction_debut) / z.reduction_duree
+        if k >= 1.0:
+            self._appliquer_reduction_zone()
+            return
+        k = max(0.0, k)
+        a, b = z.depart_centre, z.prochain_centre
+        z.centre = Coordonnees(a.lat + (b.lat - a.lat) * k, a.lon + (b.lon - a.lon) * k)
+        z.diametre = z.depart_diametre + (z.prochain_diametre - z.depart_diametre) * k
+
     def _appliquer_reduction_zone(self):
+        """Fin de la réduction : la zone est exactement la zone cible, on prépare la suivante."""
+        self.zone.depart_centre = None
+        self.zone.depart_diametre = None
+        self.zone.reduction_debut = None
+        self.zone.reduction_duree = 0.0
         if self.zone.prochain_centre and self.zone.prochain_diametre:
             self.zone.centre = self.zone.prochain_centre
             self.zone.diametre = self.zone.prochain_diametre
@@ -1121,6 +1170,8 @@ class PartieManhunt:
                 self.revelations_effectuees = revelations_attendues
                 self._generer_revelations_fugitifs(now)
 
+            self._avancer_reduction_zone(ecoule_chasse)
+
             palier_suivant = self.paliers_zone_appliques + 1
             if palier_suivant <= cfg.nb_reductions:
                 temps_avant_reduction = (palier_suivant * cfg.intervalle_reduction_sec) - ecoule_chasse
@@ -1131,7 +1182,7 @@ class PartieManhunt:
 
                 if ecoule_chasse >= (palier_suivant * cfg.intervalle_reduction_sec):
                     self.paliers_zone_appliques = palier_suivant
-                    self._appliquer_reduction_zone()
+                    self._demarrer_reduction_zone(ecoule_chasse)
 
             if (
                 not cfg.maintenir_diametre_final_100m
@@ -1139,7 +1190,7 @@ class PartieManhunt:
                 and ecoule_chasse >= (cfg.duree_chasse_sec - 5 * 60)
             ):
                 self.paliers_zone_appliques = cfg.nb_reductions + 1
-                self._appliquer_reduction_zone()
+                self._demarrer_reduction_zone(ecoule_chasse)
 
     # ------------------------------------------------------------------ victoire
     def _verifier_conditions_victoire(self, temps_ecoule: bool = False):
@@ -1536,7 +1587,10 @@ class PartieManhunt:
             if not en_pause:
                 rev = cfg.intervalle_revelation_sec - (ecoule % cfg.intervalle_revelation_sec)
                 prochain_evenement = f"Révélation GPS dans {_mmss(rev)}"
-                if self.paliers_zone_appliques < cfg.nb_reductions:
+                if self.zone.reduction_debut is not None:
+                    fin_red = self.zone.reduction_debut + self.zone.reduction_duree - ecoule
+                    prochain_evenement += f" · Zone en réduction ({_mmss(fin_red)})"
+                elif self.paliers_zone_appliques < cfg.nb_reductions:
                     red = (self.paliers_zone_appliques + 1) * cfg.intervalle_reduction_sec - ecoule
                     prochain_evenement += f" · Zone dans {_mmss(red)}"
 
