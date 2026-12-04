@@ -4,6 +4,7 @@ MANHUNT — moteur de jeu (serveur autoritaire).
 Toutes les règles vivent ici. Le client n'est qu'un écran : il envoie des intentions
 (« je suis ici », « je capture »…) et reçoit uniquement ce que son rôle a le droit de voir.
 """
+import dataclasses
 import logging
 import math
 import random
@@ -48,7 +49,7 @@ class ConfigJeu:
     expiration_demande_capture_sec: float = 30.0
 
     # --- Révélations ---
-    rayon_incertitude_revelation_m: float = 150.0
+    rayon_incertitude_revelation_m: float = 80.0     # rayon du cercle de révélation (la vraie position est dans ~75 % de ce rayon)
     max_revelations_par_fugitif: int = 3        # on n'envoie pas tout l'historique
 
     # --- Zone / GPS ---
@@ -237,6 +238,62 @@ def nettoyer_texte(s: object, max_len: int) -> str:
 def _mmss(sec: float) -> str:
     sec = max(0, int(sec))
     return f"{sec // 60}:{sec % 60:02d}"
+
+
+# ==============================================================================
+# SAUVEGARDE / RESTAURATION (JSON, uniquement des classes connues)
+# ==============================================================================
+VERSION_SAUVEGARDE = 1
+_CLASSES = {c.__name__: c for c in (Coordonnees, Notification, RevelationGPS, DemandeCapture, Joueur, ZoneDeJeu, ConfigJeu)}
+_ENUMS = {c.__name__: c for c in (Role, StatutJoueur, PhaseJeu)}
+_NON_SAUVEGARDES = {"_log", "_horloge", "_rng"}
+
+
+def _enc(o):
+    if isinstance(o, Enum):
+        return {"__enum__": [type(o).__name__, o.name]}
+    if isinstance(o, deque):
+        return {"__deque__": [_enc(x) for x in o], "maxlen": o.maxlen}
+    if isinstance(o, (set, frozenset)):
+        return {"__set__": [_enc(x) for x in o]}
+    if isinstance(o, tuple):
+        return {"__tuple__": [_enc(x) for x in o]}
+    if dataclasses.is_dataclass(o) and not isinstance(o, type):
+        return {"__dc__": type(o).__name__, "f": {k: _enc(v) for k, v in o.__dict__.items()}}
+    if isinstance(o, dict):
+        return {str(k): _enc(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_enc(x) for x in o]
+    return o
+
+
+def _dec(o):
+    if isinstance(o, list):
+        return [_dec(x) for x in o]
+    if isinstance(o, dict):
+        if "__enum__" in o:
+            nom, membre = o["__enum__"]
+            return _ENUMS[nom][membre]
+        if "__deque__" in o:
+            return deque((_dec(x) for x in o["__deque__"]), maxlen=o.get("maxlen"))
+        if "__set__" in o:
+            return {_dec(x) for x in o["__set__"]}
+        if "__tuple__" in o:
+            return tuple(_dec(x) for x in o["__tuple__"])
+        if "__dc__" in o:
+            cls = _CLASSES[o["__dc__"]]
+            obj = cls.__new__(cls)
+            for k, v in o["f"].items():
+                object.__setattr__(obj, k, _dec(v))
+            for f in dataclasses.fields(cls):  # champs ajoutés dans une version plus récente
+                if not hasattr(obj, f.name):
+                    if f.default is not dataclasses.MISSING:
+                        object.__setattr__(obj, f.name, f.default)
+                    elif f.default_factory is not dataclasses.MISSING:  # type: ignore[misc]
+                        object.__setattr__(obj, f.name, f.default_factory())  # type: ignore[misc]
+            return obj
+        return {k: _dec(v) for k, v in o.items()}
+    return o
 
 
 # ==============================================================================
@@ -1116,6 +1173,51 @@ class PartieManhunt:
             j.position_reelle = None
         self.historique_revelations.clear()
 
+    # ------------------------------------------------------------------ sauvegarde
+    def exporter_etat(self) -> dict:
+        return {
+            "version": VERSION_SAUVEGARDE,
+            "sauve_ts": self._now(),
+            "etat": {k: _enc(v) for k, v in self.__dict__.items() if k not in _NON_SAUVEGARDES},
+        }
+
+    @classmethod
+    def importer_etat(cls, data: dict, callback_log=None, horloge=None) -> "PartieManhunt":
+        if not isinstance(data, dict) or data.get("version") != VERSION_SAUVEGARDE:
+            raise ValueError("Format de sauvegarde inconnu.")
+        etat = {k: _dec(v) for k, v in data["etat"].items()}
+        p = cls(centre_initial=etat["zone"].centre, points_valides_carte=[], callback_log=callback_log, horloge=horloge)
+        p.__dict__.update(etat)
+        p._apres_restauration(float(data.get("sauve_ts", p._now())))
+        return p
+
+    def _apres_restauration(self, sauve_ts: float):
+        """Après un redémarrage, plus personne n'est connecté et le temps du serveur éteint ne doit pas compter :
+        la partie reprend EN PAUSE, l'organisateur appuie sur « Reprendre » quand tout le monde est revenu."""
+        now = self._now()
+        self._dernier_tick_ts = None
+        for j in self.joueurs.values():
+            j.signature_dernier_fix = None
+            j.gps_actif = False
+            if j.statut == StatutJoueur.DECONNECTE:
+                j.connecte = False
+                j.deconnecte_depuis_ts = now
+            elif j.est_actif:
+                j.statut_avant_deconnexion = j.statut
+                j.statut = StatutJoueur.DECONNECTE
+                j.connecte = False
+                j.deconnecte_depuis_ts = now
+            else:
+                j.connecte = False
+        if self.phase in (PhaseJeu.AVANCE_FUGITIFS, PhaseJeu.CHASSE):
+            self.phase_avant_pause = self.phase
+            self.phase = PhaseJeu.EN_PAUSE
+            self.debut_pause_ts = sauve_ts
+            self._journal("Le serveur a redémarré : partie remise en pause.")
+            self._notifier_tous("Le serveur a redémarré : la partie est en pause. L'organisateur la reprendra.", critique=True)
+        elif self.phase == PhaseJeu.PREPARATION:
+            self._journal("Le serveur a redémarré : salon restauré.")
+
     # ------------------------------------------------------------------ événements aléatoires
     def _declencher_evenement(self, now: float):
         self.nb_evenements += 1
@@ -1228,6 +1330,7 @@ class PartieManhunt:
             "avance_min": round(c.duree_avance_sec / 60, 1),
             "chasse_min": round(c.duree_chasse_sec / 60, 1),
             "revelation_min": round(c.intervalle_revelation_sec / 60, 1),
+            "rayon_revelation_m": int(c.rayon_incertitude_revelation_m),
             "diametre_m": int(c.diametre_initial_m),
             "admin_joue": c.admin_joue,
             "evenements": c.evenements_actifs,
@@ -1262,6 +1365,8 @@ class PartieManhunt:
             nouveau["revelation_min"] = self._nombre(valeurs, "revelation_min", 1, 15)
         if "evenements" in valeurs:
             nouveau["evenements"] = bool(valeurs["evenements"])
+        if "rayon_revelation_m" in valeurs:
+            nouveau["rayon_revelation_m"] = self._nombre(valeurs, "rayon_revelation_m", 30, 200)
         if "chasse_min" in valeurs:
             v = self._nombre(valeurs, "chasse_min", 10, 180)
             if lobby or v != actuel["chasse_min"]:
@@ -1294,6 +1399,8 @@ class PartieManhunt:
             self.zone.diametre = cfg.diametre_initial_m
         if "admin_joue" in nouveau:
             cfg.admin_joue = bool(nouveau["admin_joue"])
+        if "rayon_revelation_m" in nouveau:
+            cfg.rayon_incertitude_revelation_m = float(nouveau["rayon_revelation_m"])
         if "evenements" in nouveau:
             cfg.evenements_actifs = bool(nouveau["evenements"])
             if not cfg.evenements_actifs:
