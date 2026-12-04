@@ -11,6 +11,7 @@ import math
 import os
 import re
 import secrets
+import tempfile
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -48,6 +49,10 @@ POINTS_VALIDES = [
     Coordonnees(48.2971, 4.0742), Coordonnees(48.2980, 4.0750),
 ]
 
+# Sauvegarde de la partie sur disque (contient positions et rôles : à ne JAMAIS publier sur GitHub)
+SAVE_PATH = Path(os.environ.get("MANHUNT_SAVE_PATH") or (_dossier / "manhunt_save.json"))
+INTERVALLE_SAUVEGARDE_SEC = 5
+
 ID_JOUEUR_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 TAILLE_MAX_MESSAGE = 2048
 MESSAGES_MAX_PAR_FENETRE = 80
@@ -84,6 +89,42 @@ class Serveur:
 
 
 srv = Serveur()
+
+
+def sauvegarder(partie: PartieManhunt):
+    """Écriture atomique (fichier temporaire puis remplacement) pour ne jamais laisser un fichier à moitié écrit."""
+    try:
+        if not partie.joueurs:
+            SAVE_PATH.unlink(missing_ok=True)
+            return
+        texte = json.dumps(partie.exporter_etat(), separators=(",", ":"))
+        fd, tmp = tempfile.mkstemp(dir=str(SAVE_PATH.parent), prefix=".manhunt_", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(texte)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, SAVE_PATH)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+    except Exception:
+        logger.exception("Échec de la sauvegarde")
+
+
+def charger_sauvegarde():
+    try:
+        data = json.loads(SAVE_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return
+    except Exception:
+        logger.exception("Sauvegarde illisible : ignorée")
+        return
+    try:
+        srv.partie = PartieManhunt.importer_etat(data)
+        logger.info("Partie restaurée depuis %s (%d joueur(s), phase : %s)", SAVE_PATH.name,
+                    len(srv.partie.joueurs), srv.partie.phase.value)
+    except Exception:
+        logger.exception("Sauvegarde incompatible : ignorée")
 
 
 # --------------------------------------------------------------------------
@@ -153,10 +194,14 @@ def construire_etat(partie: PartieManhunt, id_joueur: str) -> tuple:
 
 
 async def boucle_serveur():
+    n = 0
     while True:
         try:
             partie = srv.partie
             partie.tick()
+            n += 1
+            if n % INTERVALLE_SAUVEGARDE_SEC == 0:
+                sauvegarder(partie)
             envois = []
             for id_joueur, ws in list(srv.connexions.items()):
                 if id_joueur not in partie.joueurs:
@@ -175,9 +220,11 @@ async def boucle_serveur():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    charger_sauvegarde()
     tache = asyncio.create_task(boucle_serveur())
     yield
     tache.cancel()
+    sauvegarder(srv.partie)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -392,6 +439,7 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                 elif action == "reset":
                     if id_joueur == partie.organisateur_id:
                         srv.partie = creer_nouvelle_partie()
+                        sauvegarder(srv.partie)  # supprime l'ancienne sauvegarde
                         logger.info("Partie réinitialisée par l'organisateur")
                         for ws in list(srv.connexions.values()):
                             try:
