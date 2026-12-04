@@ -146,6 +146,22 @@
     .card .aide h4 { margin: 12px 0 2px; font-size: 14px; }
     .card .aide p { margin: 0; text-align: left; color: var(--text); }
     .card .stack { display: flex; flex-direction: column; gap: 8px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+    .tabs button { height: 36px; font-size: 13px; }
+    .mini-row { display: flex; gap: 6px; padding: 4px 0 8px; }
+    .mini { height: 30px; font-size: 12px; border-radius: 10px; padding: 0 8px; background: var(--fill); color: var(--blue); }
+    .mini.danger { color: var(--red); }
+    .roster-bloc { border-top: .5px solid var(--sep); padding-top: 6px; }
+    .roster-bloc:first-child { border-top: none; }
+    .roster-bloc .roster-row { border-top: none; padding-bottom: 2px; }
+    .champ { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; font-size: 13.5px; }
+    .champ input[type=number] { width: 84px; padding: 8px; border-radius: 10px; border: .5px solid var(--sep); background: var(--card); color: var(--text); font: inherit; text-align: right; }
+    .champ input:disabled { opacity: .45; }
+    .journal-ligne { font-size: 12.5px; padding: 3px 0; border-top: .5px solid var(--sep); }
+    .journal-ligne:first-child { border-top: none; }
+    .journal-ligne .h { color: var(--text2); font-variant-numeric: tabular-nums; margin-right: 6px; }
+    .stats-ligne { font-size: 12.5px; padding: 4px 0; border-top: .5px solid var(--sep); }
+    .stats-ligne:first-child { border-top: none; }
   </style>
 </head>
 <body>
@@ -179,6 +195,7 @@
     <div class="card glass">
       <h3>Fin de partie</h3>
       <p id="fin-texte"></p>
+      <div class="aide" id="fin-stats"></div>
       <button class="btn-center" style="width:100%;" onclick="fermerModal('fin-modal')">Fermer</button>
     </div>
   </div>
@@ -208,10 +225,26 @@
   </div>
 
   <div id="admin-modal" class="overlay">
-    <div class="card glass">
-      <h3>Joueurs</h3>
-      <div class="aide" id="admin-liste"></div>
-      <button class="btn-center" style="width:100%;" onclick="fermerModal('admin-modal')">Fermer</button>
+    <div class="card glass" style="max-width:380px;">
+      <h3>Tableau de bord</h3>
+      <div class="tabs">
+        <button class="btn-center" onclick="onglet('joueurs')">Joueurs</button>
+        <button class="btn-center" onclick="onglet('reglages')">Réglages</button>
+        <button class="btn-center" onclick="onglet('journal')">Journal</button>
+      </div>
+      <div class="aide" id="onglet-joueurs"></div>
+      <div class="aide" id="onglet-reglages" style="display:none;">
+        <div class="champ"><span>Avance des fugitifs (min)</span><input id="r-avance" type="number" min="1" max="30" step="0.5"></div>
+        <div class="champ"><span>Durée de la chasse (min)</span><input id="r-chasse" type="number" min="10" max="180" step="5"></div>
+        <div class="champ"><span>Révélation GPS toutes les (min)</span><input id="r-revel" type="number" min="1" max="15" step="0.5"></div>
+        <div class="champ"><span>Diamètre de la zone (m)</span><input id="r-diam" type="number" min="200" max="3000" step="50"></div>
+        <div class="champ"><span>L'organisateur joue</span><input id="r-adminjoue" type="checkbox"></div>
+        <div class="champ"><span>Événements aléatoires</span><input id="r-even" type="checkbox"></div>
+        <p style="color:var(--text2);font-size:12px;margin:6px 0 10px;">En partie, tu peux seulement prolonger la chasse, changer le rythme des révélations et activer les événements. La zone se réduit à 1/4, 2/4 et 3/4 de la chasse.</p>
+        <button class="btn-start" style="width:100%;" onclick="envoyerReglages()">Enregistrer</button>
+      </div>
+      <div class="aide" id="onglet-journal" style="display:none;"></div>
+      <button class="btn-center" style="width:100%;margin-top:6px;" onclick="fermerModal('admin-modal')">Fermer</button>
     </div>
   </div>
 
@@ -231,6 +264,7 @@
     <div id="salon" class="glass panel" style="display:none;">
       <div class="panel-title">Salon d'attente — <span id="salon-n">0</span> joueur(s)</div>
       <div id="salon-liste"></div>
+      <div class="hint" id="salon-reglages"></div>
       <div class="hint" id="salon-aide">Les rôles sont tirés au sort au lancement (≈ 40 % chasseurs). Garde l'appli ouverte et le GPS activé.</div>
     </div>
     <div id="admin-banner" class="glass">ORGANISATEUR — Code joueurs : <span id="banner-code">-</span></div>
@@ -251,10 +285,14 @@
       <button id="btn-trahir" class="btn-trahir" style="display:none;" onclick="envoyerAction({action: 'trahir'})">Trahir</button>
       <button class="btn-sos" onclick="demanderSOS()">SOS</button>
     </div>
+    <div class="actions-row">
+      <button id="btn-pret" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'pret'})">Je suis prêt</button>
+    </div>
     <div class="actions-row" id="row-admin">
       <button id="btn-lancer" class="btn-start" style="display:none;" onclick="lancerPartie()">Lancer</button>
       <button id="btn-pause" class="btn-reset" style="display:none;" onclick="envoyerAction({action: 'pause'})">Pause</button>
-      <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirModal('admin-modal')">Joueurs</button>
+      <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirDashboard()">Tableau de bord</button>
+      <button id="btn-traces" class="btn-center" style="display:none;" onclick="basculerTraces()">Traces</button>
       <button id="btn-reset" class="btn-reset" style="display:none;" onclick="reinitialiserPartie()">Reset</button>
       <button id="btn-abandon" class="btn-center" style="display:none;" onclick="abandonner()">Abandon</button>
     </div>
@@ -291,6 +329,10 @@
     let cercleZone = null, cercleProchaine = null, marqueurJoueur = null, cerclePrecision = null, dernierePos = null;
     const cerclesRev = new Map();   // id révélation -> cercle
     const marqueursAllies = new Map(); // nom -> marqueur
+    const marqueursObs = new Map();    // observateur : nom -> point
+    const cerclesReperes = new Map();  // contre-révélation : id -> cercle
+    let traceCouches = [], dernierAdmin = null, centrageInitial = false, phaseCourante = "";
+    const signatures = {};
 
     if (carteOK) {
       map = L.map("map", { zoomControl: false }).setView([48.2973, 4.0744], 15);
@@ -399,6 +441,7 @@
           setTimeout(() => location.reload(), 1200);
           return;
         }
+        if (data.historique) { dessinerTraces(data.historique); return; }
         if (data.info !== undefined) { traiterInfo(data); return; }
         if (data.haut_ecran) afficherEtat(data);
       };
@@ -461,14 +504,132 @@
       const dot = document.createElement("span"); dot.className = "dot " + (j.connecte ? j.gps : "perdu");
       const nom = document.createElement("span"); nom.className = "nom"; nom.textContent = j.nom + (j.organisateur ? " ★" : "");
       const meta = document.createElement("span"); meta.className = "meta";
-      meta.textContent = !j.connecte ? "hors ligne" : (detail ? `${STATUTS[j.statut] || j.statut} · ${GPS_LIB[j.gps] || j.gps}${j.precision_m ? " ±" + j.precision_m + " m" : ""}${j.sauts_gps ? " · ⚠ " + j.sauts_gps + " saut(s)" : ""}` : (GPS_LIB[j.gps] || j.gps));
+      const morceaux = [];
+      if (!j.connecte) morceaux.push("hors ligne");
+      else {
+        if (j.observateur) morceaux.push("observe");
+        else if (j.pret !== undefined && phaseCourante === "PREPARATION") morceaux.push(j.pret ? "prêt ✓" : "pas prêt");
+        if (detail && j.statut && phaseCourante !== "PREPARATION") morceaux.push(STATUTS[j.statut] || j.statut);
+        if (detail && j.role) morceaux.push(j.role);
+        morceaux.push((GPS_LIB[j.gps] || j.gps) + (detail && j.precision_m ? " ±" + j.precision_m + " m" : ""));
+        if (detail && j.sauts_gps) morceaux.push("⚠ " + j.sauts_gps + " saut(s) GPS");
+      }
+      meta.textContent = morceaux.join(" · ");
       row.append(dot, nom, meta);
       return row;
+    }
+
+    // ------------------------------------------------------------------
+    // Tableau de bord organisateur
+    // ------------------------------------------------------------------
+    function onglet(n) { ["joueurs", "reglages", "journal"].forEach((x) => { $("onglet-" + x).style.display = x === n ? "block" : "none"; }); }
+    function mini(texte, action, danger, confirmation) {
+      const b = document.createElement("button");
+      b.className = "mini" + (danger ? " danger" : ""); b.textContent = texte;
+      b.onclick = () => { if (!confirmation || confirm(confirmation)) envoyerAction(action); };
+      return b;
+    }
+    function ouvrirDashboard() { remplirReglages(); ouvrirModal("admin-modal"); }
+    function remplirReglages() {
+      const r = dernierAdmin && dernierAdmin.reglages; if (!r) return;
+      $("r-avance").value = r.avance_min; $("r-chasse").value = r.chasse_min; $("r-revel").value = r.revelation_min;
+      $("r-diam").value = r.diametre_m; $("r-adminjoue").checked = r.admin_joue; $("r-even").checked = r.evenements;
+      const salon = phaseCourante === "PREPARATION";
+      ["r-avance", "r-diam", "r-adminjoue"].forEach((id) => { $(id).disabled = !salon; });
+    }
+    function envoyerReglages() {
+      envoyerAction({ action: "reglages", valeurs: {
+        avance_min: parseFloat($("r-avance").value), chasse_min: parseFloat($("r-chasse").value),
+        revelation_min: parseFloat($("r-revel").value), diametre_m: parseFloat($("r-diam").value),
+        admin_joue: $("r-adminjoue").checked, evenements: $("r-even").checked,
+      } });
+    }
+    function rendreDashboard(a) {
+      dernierAdmin = a;
+      const salon = phaseCourante === "PREPARATION", fin = phaseCourante === "FIN";
+      // Joueurs (on ne reconstruit que si quelque chose a changé : sinon les boutons bougent sous le doigt)
+      const sig = JSON.stringify([a.roster, a.equipes_manuelles, phaseCourante]);
+      if (sig !== signatures.joueurs) {
+        signatures.joueurs = sig;
+        const blocs = a.roster.map((j) => {
+          const bloc = document.createElement("div"); bloc.className = "roster-bloc";
+          bloc.appendChild(ligneRoster(j, true));
+          if (!j.organisateur && !fin) {
+            const ligne = document.createElement("div"); ligne.className = "mini-row";
+            if (salon) {
+              ligne.appendChild(mini(j.chasseur_choisi ? "Équipe : chasseur ✓" : "Mettre chasseur", { action: "equipe", pid: j.pid, chasseur: !j.chasseur_choisi }, false));
+              ligne.appendChild(mini("Exclure", { action: "exclure", pid: j.pid }, true, `Exclure ${j.nom} du salon ?`));
+            } else if (["en_jeu", "averti", "deconnecte"].includes(j.statut)) {
+              ligne.appendChild(mini("Éliminer", { action: "eliminer", pid: j.pid }, true, `Éliminer ${j.nom} ?`));
+            } else if (["elimine", "abandonne", "capture"].includes(j.statut)) {
+              ligne.appendChild(mini("Réintégrer", { action: "reintegrer", pid: j.pid }, false));
+            }
+            bloc.appendChild(ligne);
+          }
+          return bloc;
+        });
+        if (salon) {
+          const info = document.createElement("p");
+          info.style.cssText = "font-size:12px;color:var(--text2);margin:8px 0 6px;";
+          info.textContent = a.equipes_manuelles ? "Équipes manuelles : les joueurs non cochés seront fugitifs (au moins 1 de chaque)." : "Équipes : tirage au sort automatique (≈ 40 % chasseurs).";
+          blocs.push(info);
+          if (a.equipes_manuelles) { const r = document.createElement("div"); r.className = "mini-row"; r.appendChild(mini("Revenir au tirage au sort", { action: "tirage" }, false)); blocs.push(r); }
+        }
+        $("onglet-joueurs").replaceChildren(...blocs);
+      }
+      // Journal
+      const sj = JSON.stringify(a.journal.map((e) => e.ts + e.txt));
+      if (sj !== signatures.journal) {
+        signatures.journal = sj;
+        $("onglet-journal").replaceChildren(...a.journal.slice().reverse().map((e) => {
+          const l = document.createElement("div"); l.className = "journal-ligne";
+          const h = document.createElement("span"); h.className = "h"; h.textContent = new Date(e.ts * 1000).toLocaleTimeString("fr-FR");
+          const t = document.createElement("span"); t.textContent = e.txt;
+          l.append(h, t); return l;
+        }));
+        if (!a.journal.length) $("onglet-journal").textContent = "Rien pour l'instant.";
+      }
+      $("btn-traces").style.display = a.peut_traces ? "block" : "none";
+      if (carteOK) majObservateur(a.positions);
+    }
+
+    // Observateur : tous les joueurs en direct
+    function majObservateur(positions) {
+      const couleurs = { chasseur: ROUGE, fugitif: "#0a84ff", corrompu: "#af52de" };
+      const vus = new Set();
+      (positions || []).forEach((p) => {
+        vus.add(p.nom);
+        const style = { radius: 8, color: "#fff", weight: 2, fillColor: couleurs[p.role] || "#8e8e93", fillOpacity: ["en_jeu", "averti", "deconnecte"].includes(p.statut) ? 1 : 0.35 };
+        let m = marqueursObs.get(p.nom);
+        if (!m) { m = L.circleMarker([p.lat, p.lon], style).addTo(map); m.bindTooltip(noeudTexte(p.nom), { permanent: true, direction: "top", offset: [0, -6] }); marqueursObs.set(p.nom, m); }
+        else { m.setLatLng([p.lat, p.lon]); m.setStyle(style); }
+      });
+      for (const [nom, m] of marqueursObs) if (!vus.has(nom)) { map.removeLayer(m); marqueursObs.delete(nom); }
+    }
+
+    // Traces (historique des déplacements)
+    function basculerTraces() {
+      if (traceCouches.length) { traceCouches.forEach((c) => map.removeLayer(c)); traceCouches = []; $("btn-traces").innerText = "Traces"; return; }
+      envoyerAction({ action: "historique" });
+    }
+    function dessinerTraces(h) {
+      if (!carteOK) return;
+      traceCouches.forEach((c) => map.removeLayer(c)); traceCouches = [];
+      const couleurs = { chasseur: ROUGE, fugitif: "#0a84ff", corrompu: "#af52de" };
+      Object.values(h).forEach((t) => {
+        if (!t.points || t.points.length < 2) return;
+        const ligne = L.polyline(t.points, { color: couleurs[t.role] || "#8e8e93", weight: 3, opacity: 0.8 }).addTo(map);
+        ligne.bindTooltip(noeudTexte(t.nom));
+        traceCouches.push(ligne);
+      });
+      $("btn-traces").innerText = "Masquer traces";
+      afficherToast(traceCouches.length ? "Traces affichées." : "Pas encore de traces.");
     }
 
     function afficherEtat(data) {
       const haut = data.haut_ecran, bas = data.bas_ecran, phase = haut.phase_code;
       const actif = haut.phase_active_code;
+      phaseCourante = phase;
 
       const min = Math.floor(haut.temps_restant_sec / 60), sec = String(haut.temps_restant_sec % 60).padStart(2, "0");
       $("timer").innerText = `${min}:${sec}`;
@@ -478,9 +639,14 @@
 
       // Rôle + objectif
       const role = bas.mon_role;
-      $("role-chip").innerText = role || "En attente";
-      $("role-chip").className = role || "";
-      $("objectif").innerText = role ? `${OBJECTIFS[role] || ""}` : "Les rôles sont tirés au sort au lancement.";
+      if (bas.observateur) {
+        $("role-chip").innerText = "Observateur"; $("role-chip").className = "";
+        $("objectif").innerText = "Tu supervises la partie sans jouer : carte complète et tableau de bord.";
+      } else {
+        $("role-chip").innerText = role || "En attente";
+        $("role-chip").className = role || "";
+        $("objectif").innerText = role ? `${OBJECTIFS[role] || ""}` : "Les rôles sont tirés au sort au lancement.";
+      }
       $("fugitifs").innerText = `Fugitifs libres : ${bas.nombre_fugitifs_libres}`;
 
       // GPS
@@ -522,10 +688,18 @@
         salon.style.display = "block";
         $("salon-n").innerText = data.salon.length;
         const liste = $("salon-liste"); liste.replaceChildren(...data.salon.map((j) => ligneRoster(j, false)));
+        const rg = data.reglages;
+        $("salon-reglages").innerText = rg ? `Avance ${rg.avance_min} min · Chasse ${rg.chasse_min} min · Zone ${rg.diametre_m} m${rg.evenements ? " · Événements" : ""}` : "";
         $("salon-aide").innerText = bas.est_admin
-          ? "Attends que tout le monde soit connecté avec le GPS vert, puis touche Lancer. Les rôles sont tirés au sort."
-          : "L'organisateur va lancer la partie. Les rôles sont tirés au sort. Garde l'appli ouverte et le GPS activé.";
+          ? "Quand tout le monde est prêt ✓ avec le GPS vert, touche Lancer. Réglages, équipes et exclusions : Tableau de bord."
+          : "Touche « Je suis prêt » quand tu es bien placé. Garde l'appli ouverte et le GPS activé.";
       } else salon.style.display = "none";
+
+      // Bouton « prêt » (joueurs, dans le salon)
+      const btnPret = $("btn-pret");
+      btnPret.style.display = (phase === "PREPARATION" && !bas.observateur) ? "block" : "none";
+      btnPret.innerText = bas.pret ? "✓ Prêt (touche pour annuler)" : "Je suis prêt";
+      btnPret.className = bas.pret ? "btn-center" : "btn-start";
 
       // Organisateur
       if (bas.est_admin) {
@@ -534,7 +708,11 @@
         const btnPause = $("btn-pause");
         btnPause.style.display = enJeu || phase === "EN_PAUSE" ? "block" : "none";
         btnPause.innerText = phase === "EN_PAUSE" ? "Reprendre" : "Pause";
-        if (data.admin) $("admin-liste").replaceChildren(...data.admin.map((j) => ligneRoster(j, true)));
+        if (data.admin) rendreDashboard(data.admin);
+      } else if (adminActif) {
+        // Cet appareil n'est plus l'organisateur (le PIN a été utilisé ailleurs) : on retire les commandes
+        adminActif = false;
+        ["btn-lancer", "btn-pause", "btn-joueurs", "btn-reset", "btn-traces", "admin-banner"].forEach((id) => { $(id).style.display = "none"; });
       }
 
       // Capture à confirmer
@@ -552,6 +730,18 @@
       if (phase === "FIN" && !finAffichee) {
         finAffichee = true;
         $("fin-texte").innerText = `Vainqueurs : ${bas.gagnant || "-"}\n${bas.motif_fin || ""}`;
+        $("fin-stats").replaceChildren(...(bas.stats_fin || []).map((st) => {
+          const l = document.createElement("div"); l.className = "stats-ligne";
+          const b = document.createElement("b"); b.textContent = st.nom;
+          const t = document.createElement("span");
+          const morceaux = [st.role];
+          if (st.role === "chasseur") morceaux.push(`${st.captures} capture(s)`);
+          if (st.role === "corrompu") morceaux.push(`${st.trahisons} trahison(s)`);
+          if (st.libre_min !== null && st.libre_min !== undefined) morceaux.push(`libre ${st.libre_min} min`);
+          morceaux.push(`${st.distance_m} m parcourus`);
+          t.textContent = " — " + morceaux.join(" · ");
+          l.append(b, t); return l;
+        }));
         ouvrirModal("fin-modal");
       }
 
@@ -571,6 +761,17 @@
         else { cercleProchaine.setLatLng([pz.centre.lat, pz.centre.lon]); cercleProchaine.setRadius(pz.diametre_m / 2); }
       } else if (cercleProchaine) { map.removeLayer(cercleProchaine); cercleProchaine = null; }
 
+      // Centrage initial sur la zone tant qu'on n'a pas de position (observateur, GPS pas encore prêt)
+      if (!centrageInitial && !c.position_personnelle) { map.setView([z.centre.lat, z.centre.lon], 16); centrageInitial = true; }
+
+      // Contre-révélation : positions approximatives des chasseurs (fugitifs uniquement)
+      const reperes = new Set();
+      (c.chasseurs_reperes || []).forEach((r) => {
+        reperes.add(r.id);
+        if (!cerclesReperes.has(r.id)) cerclesReperes.set(r.id, L.circle([r.centre.lat, r.centre.lon], { radius: r.rayon_m, color: ORANGE, dashArray: "4 6", fillOpacity: 0.25, weight: 3 }).addTo(map));
+      });
+      for (const [id, cer] of cerclesReperes) if (!reperes.has(id)) { map.removeLayer(cer); cerclesReperes.delete(id); }
+
       // Position perso + cercle de précision
       const pos = c.position_personnelle;
       if (pos) {
@@ -578,7 +779,7 @@
         if (!marqueurJoueur) {
           marqueurJoueur = L.marker([pos.lat, pos.lon], { icon: iconeMoi, zIndexOffset: 1000 }).addTo(map);
           cerclePrecision = L.circle([pos.lat, pos.lon], { radius: pos.precision_m || 10, color: "#0a84ff", weight: 1, fillOpacity: 0.1, interactive: false }).addTo(map);
-          map.setView([pos.lat, pos.lon], 16);
+          map.setView([pos.lat, pos.lon], 16); centrageInitial = true;
         } else {
           deplacer(marqueurJoueur, pos.lat, pos.lon);
           cerclePrecision.setLatLng([pos.lat, pos.lon]); cerclePrecision.setRadius(pos.precision_m || 10);
