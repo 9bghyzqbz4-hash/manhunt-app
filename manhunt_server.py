@@ -76,6 +76,11 @@ class ConfigJeu:
 
     cooldown_sos_sec: float = 30.0
 
+    # --- Options d'organisation ---
+    admin_joue: bool = True                 # False : l'organisateur observe sans jouer (tableau de bord complet)
+    evenements_actifs: bool = False         # événements aléatoires pendant la chasse (désactivés par défaut)
+    duree_effet_evenement_sec: float = 90.0
+
 
 # ==============================================================================
 # MODÈLES
@@ -199,6 +204,16 @@ class Joueur:
     derniere_demande_capture_ts: float = 0.0
     derniere_sos_ts: float = 0.0
 
+    id_public: str = field(default_factory=lambda: uuid.uuid4().hex[:8])  # sans danger : sert aux actions admin
+    pret: bool = False
+    distance_m: float = 0.0
+    captures_faites: int = 0
+    trahisons_faites: int = 0
+    sorti_ts: Optional[float] = None
+    libre_jusqua_ts: Optional[float] = None
+    trace: Deque[tuple] = field(default_factory=lambda: deque(maxlen=720))
+    derniere_trace_ts: float = 0.0
+
     @property
     def est_actif(self) -> bool:
         return self.statut in (StatutJoueur.EN_JEU, StatutJoueur.AVERTI, StatutJoueur.DECONNECTE)
@@ -266,8 +281,39 @@ class PartieManhunt:
 
         self.gagnant: Optional[str] = None
         self.motif_fin: Optional[str] = None
+        self.stats_fin: Optional[List[dict]] = None
+
+        self.journal: Deque[dict] = deque(maxlen=300)
+        self.exclus: set = set()
+        self.chasseurs_choisis: set = set()
+        self.equipes_manuelles: bool = False
+        self.debut_partie_ts: Optional[float] = None
+        self._rng = random.Random()
+        self.prochain_evenement_sec: Optional[float] = None
+        self.chasseurs_reperes: List[dict] = []
+        self.nb_evenements: int = 0
 
     # ------------------------------------------------------------------ utilitaires
+    def _journal(self, texte: str, public: bool = True):
+        """public=False : ne contient pas d'info secrète... ou plutôt EN contient (visible seulement d'un observateur)."""
+        self.journal.append({"ts": self._now(), "txt": texte, "public": public})
+
+    def _est_observateur(self, id_joueur: Optional[str]) -> bool:
+        return id_joueur is not None and id_joueur == self.organisateur_id and not self.config.admin_joue
+
+    def _participants(self) -> Dict[str, Joueur]:
+        return {jid: j for jid, j in self.joueurs.items() if not self._est_observateur(jid)}
+
+    def _exiger_organisateur(self, id_demandeur: str):
+        if id_demandeur != self.organisateur_id:
+            raise PermissionError("Réservé à l'organisateur.")
+
+    def _joueur_par_pid(self, pid: str) -> Joueur:
+        for j in self.joueurs.values():
+            if j.id_public == pid:
+                return j
+        raise ValueError("Joueur introuvable.")
+
     def _now(self) -> float:
         return self._horloge()
 
@@ -359,6 +405,8 @@ class PartieManhunt:
             raise RuntimeError("La partie a déjà commencé.")
         if id_joueur in self.joueurs:
             raise ValueError("Ce joueur est déjà inscrit dans le salon.")
+        if id_joueur in self.exclus:
+            raise PermissionError("Tu as été exclu du salon par l'organisateur.")
         nom = nettoyer_texte(nom, 20)
         if not nom:
             raise ValueError("Pseudo requis.")
@@ -370,6 +418,7 @@ class PartieManhunt:
         self.joueurs[id_joueur] = Joueur(id_joueur=id_joueur, nom=nom, consentement_gps=True)
         if self.organisateur_id is None:
             self.organisateur_id = id_joueur
+        self._journal(f"{nom} a rejoint le salon.")
         return f"{nom} a rejoint le salon ({len(self.joueurs)} joueur(s) inscrit(s))."
 
     def retirer_joueur_salon(self, id_joueur: str):
@@ -377,22 +426,28 @@ class PartieManhunt:
         if self.phase == PhaseJeu.PREPARATION:
             self.joueurs.pop(id_joueur, None)
 
-    def constituer_equipes(self, ids_chasseurs: Optional[List[str]] = None):
+    def constituer_equipes(self, ids_chasseurs: Optional[List[str]] = None, manuel: bool = False):
         if self.phase != PhaseJeu.PREPARATION:
             raise RuntimeError("Impossible de modifier les équipes une fois la partie lancée.")
-        nb_total = len(self.joueurs)
+        parts = self._participants()
+        nb_total = len(parts)
         if nb_total < MIN_JOUEURS:
             raise ValueError(f"Il faut au moins {MIN_JOUEURS} joueurs pour lancer la partie.")
 
         nb_chasseurs_attendu = max(1, round(nb_total * PROPORTION_CHASSEURS))
         if ids_chasseurs is None:
-            ids_uniques = set(random.sample(list(self.joueurs.keys()), nb_chasseurs_attendu))
+            ids_uniques = set(random.sample(list(parts.keys()), nb_chasseurs_attendu))
         else:
             ids_uniques = set(ids_chasseurs)
-            if len(ids_uniques) != nb_chasseurs_attendu or not ids_uniques.issubset(self.joueurs.keys()):
+            if not ids_uniques.issubset(parts.keys()):
+                raise ValueError("Chasseur inconnu.")
+            if manuel:
+                if not (1 <= len(ids_uniques) <= nb_total - 1):
+                    raise ValueError("Équipes manuelles : il faut au moins 1 chasseur et 1 fugitif.")
+            elif len(ids_uniques) != nb_chasseurs_attendu:
                 raise ValueError(f"Il faut sélectionner exactement {nb_chasseurs_attendu} chasseur(s).")
 
-        for j_id, joueur in self.joueurs.items():
+        for j_id, joueur in parts.items():
             joueur.role = Role.CHASSEUR if j_id in ids_uniques else Role.FUGITIF
 
     def gerer_deconnexion(self, id_joueur: str):
@@ -404,6 +459,7 @@ class PartieManhunt:
             joueur.deconnecte_depuis_ts = self._now()
             joueur.statut_avant_deconnexion = joueur.statut
             joueur.statut = StatutJoueur.DECONNECTE
+            self._journal(f"{joueur.nom} s'est déconnecté.")
         elif joueur.statut == StatutJoueur.EN_ATTENTE:
             joueur.connecte = False
             joueur.gps_actif = False
@@ -421,6 +477,7 @@ class PartieManhunt:
             joueur.deconnecte_depuis_ts = None
             joueur.statut = joueur.statut_avant_deconnexion or StatutJoueur.EN_JEU
             joueur.statut_avant_deconnexion = None
+            self._journal(f"{joueur.nom} s'est reconnecté.")
         elif joueur.statut == StatutJoueur.EN_ATTENTE:
             joueur.connecte = True
 
@@ -430,6 +487,7 @@ class PartieManhunt:
             PhaseJeu.AVANCE_FUGITIFS, PhaseJeu.CHASSE, PhaseJeu.EN_PAUSE
         ):
             joueur.statut = StatutJoueur.ABANDONNE
+            self._journal(f"{joueur.nom} a abandonné.")
             self._notifier_tous(f"{joueur.nom} a abandonné la partie.")
             self._verifier_conditions_victoire()
 
@@ -451,6 +509,7 @@ class PartieManhunt:
         if joueur.position_reelle:
             pos = f" (position : {joueur.position_reelle.lat:.5f}, {joueur.position_reelle.lon:.5f})"
         # Volontairement visible de tous : c'est une alerte de sécurité réelle.
+        self._journal(f"SOS de {joueur.nom} : {message}")
         self._notifier_tous(f"SOS déclenché par {joueur.nom} : {message}{pos}", critique=True)
 
     def basculer_pause(self, id_demandeur: str):
@@ -464,6 +523,7 @@ class PartieManhunt:
             self.phase_avant_pause = self.phase
             self.phase = PhaseJeu.EN_PAUSE
             self.debut_pause_ts = now
+            self._journal("Partie mise en pause.")
             self._notifier_tous("Partie mise en pause.", critique=True)
         elif self.phase == PhaseJeu.EN_PAUSE and self.debut_pause_ts:
             duree = now - self.debut_pause_ts
@@ -475,6 +535,7 @@ class PartieManhunt:
                     j.debut_avertissement_ts += duree
                 if j.deconnecte_depuis_ts:
                     j.deconnecte_depuis_ts += duree
+            self._journal("Reprise de la partie.")
             self._notifier_tous("Reprise de la partie !", critique=True)
 
     def arret_urgence(self, id_demandeur: str, motif: str = "Interruption d'urgence"):
@@ -491,10 +552,14 @@ class PartieManhunt:
 
         # Joueurs qui seront retirés (déconnectés), mais on ne touche à rien avant d'avoir validé
         a_retirer = [jid for jid, j in self.joueurs.items() if not j.connecte and jid != self.organisateur_id]
-        presents = {jid: j for jid, j in self.joueurs.items() if jid not in a_retirer}
+        presents = {jid: j for jid, j in self._participants().items() if jid not in a_retirer}
 
         if len(presents) < MIN_JOUEURS:
             raise RuntimeError(f"Il faut au moins {MIN_JOUEURS} joueurs connectés pour lancer la partie.")
+
+        non_prets = [j.nom for jid, j in presents.items() if jid != self.organisateur_id and not j.pret]
+        if non_prets:
+            raise RuntimeError("Pas encore prêts : " + ", ".join(non_prets))
 
         now = self._now()
         sans_gps = [j.nom for j in presents.values()
@@ -519,21 +584,29 @@ class PartieManhunt:
                 f"{int(self.zone.diametre)} m) : " + ", ".join(trop_loin)
             )
 
+        choisis = [jid for jid in self.chasseurs_choisis if jid in presents]
         for jid in a_retirer:
             del self.joueurs[jid]
-        self.constituer_equipes()
+        if self.equipes_manuelles:
+            self.constituer_equipes(choisis, manuel=True)
+        else:
+            self.constituer_equipes()
 
         self.zone.centre = centre_joueurs
         self.points_valides_carte = [centre_joueurs.decaler_aleatoirement(250.0) for _ in range(12)]
 
-        for j in self.joueurs.values():
-            j.statut = StatutJoueur.EN_JEU
+        for jid in self._participants():
+            self.joueurs[jid].statut = StatutJoueur.EN_JEU
 
         self.phase = PhaseJeu.AVANCE_FUGITIFS
         self.debut_avance_ts = now
+        self.debut_partie_ts = now
         self._dernier_tick_ts = now
         self._preparer_prochaine_zone()
         minutes = int(self.config.duree_avance_sec // 60)
+        mode = "équipes choisies par l'organisateur" if self.equipes_manuelles else "équipes tirées au sort"
+        self._journal(f"Partie lancée ({len(presents)} joueurs, {mode}"
+                      f"{'' if self.config.admin_joue else ', organisateur observateur'}).")
         self._notifier_equipe(Role.FUGITIF, f"Départ ! Vous avez {minutes} minutes d'avance.")
         self._notifier_equipe(Role.CHASSEUR, f"Les fugitifs ont {minutes} minutes d'avance. Attendez le signal.")
 
@@ -593,12 +666,23 @@ class PartieManhunt:
             joueur.candidat_saut = None
             joueur.candidat_compteur = 0
 
+        ancienne = joueur.position_reelle
         joueur.position_reelle = coords
         joueur.position_ts = fix_ts
         joueur.precision_gps_m = precision_m
 
+        if self.phase in (PhaseJeu.AVANCE_FUGITIFS, PhaseJeu.CHASSE, PhaseJeu.EN_PAUSE) and joueur.est_actif:
+            if ancienne is not None:
+                d_pas = ancienne.distance_metres(coords)
+                if 5.0 <= d_pas <= 200.0:
+                    joueur.distance_m += d_pas
+            if now - joueur.derniere_trace_ts >= 10.0:
+                joueur.derniere_trace_ts = now
+                joueur.trace.append((round(coords.lat, 6), round(coords.lon, 6)))
+
         if self.phase == PhaseJeu.PREPARATION:
-            positions = [j.position_reelle for j in self.joueurs.values() if j.position_reelle]
+            positions = [j.position_reelle for jid, j in self.joueurs.items()
+                         if j.position_reelle and not self._est_observateur(jid)]
             if positions:
                 self.zone.centre = Coordonnees(
                     lat=sum(p.lat for p in positions) / len(positions),
@@ -637,6 +721,7 @@ class PartieManhunt:
                 joueur.statut = StatutJoueur.AVERTI
                 joueur.debut_avertissement_ts = now
                 joueur.gel_cumule_sec = 0.0
+                self._journal(f"{joueur.nom} est sorti de la zone (avertissement).")
                 self._notifier_joueur(
                     joueur,
                     f"Vous êtes sorti de la zone ! Revenez dans les {int(cfg.delai_retour_zone_sec)} secondes.",
@@ -654,7 +739,7 @@ class PartieManhunt:
     # ------------------------------------------------------------------ zone dynamique
     def _preparer_prochaine_zone(self, dernier_palier: bool = False):
         nouveau_diametre = (
-            self.zone.diametre / 2.0
+            max(self.config.diametre_minimal_m, self.zone.diametre / 2.0)
             if not (dernier_palier and not self.config.maintenir_diametre_final_100m)
             else 50.0
         )
@@ -686,6 +771,7 @@ class PartieManhunt:
             self.zone.centre = self.zone.prochain_centre
             self.zone.diametre = self.zone.prochain_diametre
             self.zone.couleur = "VERT"
+            self._journal(f"Nouvelle zone activée ({int(self.zone.diametre)} m).")
             self._notifier_tous(f"Nouvelle zone activée ({int(self.zone.diametre)} m de diamètre).", critique=True)
 
             if self.zone.diametre > self.config.diametre_minimal_m:
@@ -724,6 +810,7 @@ class PartieManhunt:
                     gps_disponible=self._gps_exploitable(j, maintenant),
                 ))
         self._elaguer_revelations()
+        self._journal("Révélation GPS des fugitifs.")
         self._notifier_equipe(Role.FUGITIF, "Votre position vient d'être révélée.", critique=True)
         self._notifier_equipe(Role.CHASSEUR, "Nouvelle révélation GPS disponible.")
 
@@ -763,13 +850,14 @@ class PartieManhunt:
                 raise ValueError("Une demande de capture est déjà en cours pour ce fugitif.")
 
         chasseur.derniere_demande_capture_ts = now
+        self._journal(f"{chasseur.nom} signale la capture de {fugitif.nom}.", public=False)
         id_demande = str(uuid.uuid4())
         self.demandes_capture[id_demande] = DemandeCapture(
             id_demande=id_demande, id_chasseur=id_chasseur, id_fugitif=id_fugitif, timestamp_creation=now,
         )
 
         if not self.config.exiger_confirmation_fugitif:
-            self._finaliser_capture(fugitif)
+            self._finaliser_capture(fugitif, chasseur)
         else:
             self._notifier_joueur(
                 fugitif, f"{chasseur.nom} signale votre capture. Confirmez dans l'application.", critique=True,
@@ -812,17 +900,23 @@ class PartieManhunt:
 
         if accepte:
             demande.validee_fugitif = True
-            self._finaliser_capture(self.joueurs[id_fugitif])
+            self._finaliser_capture(self.joueurs[id_fugitif], self.joueurs.get(demande.id_chasseur))
         else:
             demande.refusee = True
             chasseur = self.joueurs.get(demande.id_chasseur)
+            self._journal(f"{self.joueurs[id_fugitif].nom} conteste la capture.", public=False)
             if chasseur:
                 self._notifier_joueur(chasseur, "Capture contestée par le fugitif.")
 
-    def _finaliser_capture(self, fugitif: Joueur):
+    def _finaliser_capture(self, fugitif: Joueur, chasseur: Optional[Joueur] = None):
         if not fugitif.est_actif or fugitif.role != Role.FUGITIF or fugitif.corrompu:
             return
 
+        now = self._now()
+        fugitif.libre_jusqua_ts = now
+        if chasseur is not None:
+            chasseur.captures_faites += 1
+        self._journal(f"{fugitif.nom} est capturé" + (" et devient corrompu." if self.config.mode_capture == "corrompu" else "."), public=False)
         if self.config.mode_capture == "corrompu":
             # On prévient le camp chasseur AVANT de poser le flag (le corrompu a son propre message)
             self._notifier_equipe(
@@ -881,6 +975,8 @@ class PartieManhunt:
             ))
         self._elaguer_revelations()
         j.derniere_trahison_ts = now
+        j.trahisons_faites += 1
+        self._journal(f"{j.nom} (corrompu) trahit : {len(cibles)} fugitif(s) signalé(s).", public=False)
         self._notifier_equipe(Role.CHASSEUR, f"Un corrompu vous signale {len(cibles)} fugitif(s) à proximité !", critique=True)
         return f"Trahison envoyée : {len(cibles)} fugitif(s) signalé(s)."
 
@@ -938,6 +1034,7 @@ class PartieManhunt:
                 self.phase = PhaseJeu.CHASSE
                 self.debut_chasse_ts = now
                 self.temps_pause_cumule = 0.0
+                self._journal("La chasse commence.")
                 self._notifier_equipe(Role.CHASSEUR, "La chasse commence !", critique=True)
                 self._notifier_equipe(Role.FUGITIF, "Les chasseurs démarrent la poursuite !", critique=True)
 
@@ -952,6 +1049,15 @@ class PartieManhunt:
             if ecoule_chasse >= cfg.duree_chasse_sec:
                 self._verifier_conditions_victoire(temps_ecoule=True)
                 return
+
+            # Événements aléatoires (option de l'organisateur)
+            self.chasseurs_reperes = [r for r in self.chasseurs_reperes if now - r["ts"] <= cfg.duree_effet_evenement_sec]
+            if cfg.evenements_actifs:
+                if self.prochain_evenement_sec is None:
+                    self.prochain_evenement_sec = ecoule_chasse + self._rng.uniform(0.1, 0.2) * cfg.duree_chasse_sec
+                elif ecoule_chasse >= self.prochain_evenement_sec and temps_restant > 180:
+                    self._declencher_evenement(now)
+                    self.prochain_evenement_sec = ecoule_chasse + self._rng.uniform(0.1, 0.2) * cfg.duree_chasse_sec
 
             revelations_attendues = int(ecoule_chasse // cfg.intervalle_revelation_sec)
             if revelations_attendues > self.revelations_effectuees:
@@ -982,6 +1088,10 @@ class PartieManhunt:
     def _verifier_conditions_victoire(self, temps_ecoule: bool = False):
         if self.phase == PhaseJeu.FIN:
             return
+        now = self._now()
+        for j in self.joueurs.values():
+            if j.sorti_ts is None and j.statut in (StatutJoueur.CAPTURE, StatutJoueur.ELIMINE, StatutJoueur.ABANDONNE):
+                j.sorti_ts = now
         fugitifs_libres = [j for j in self.joueurs.values() if j.role == Role.FUGITIF and j.est_actif and not j.corrompu]
         chasseurs_actifs = [j for j in self.joueurs.values() if (j.role == Role.CHASSEUR or j.corrompu) and j.est_actif]
         if not fugitifs_libres:
@@ -997,6 +1107,8 @@ class PartieManhunt:
         self.phase = PhaseJeu.FIN
         self.gagnant = vainqueur
         self.motif_fin = motif
+        self._calculer_stats_fin()
+        self._journal(f"Fin de partie — {vainqueur} : {motif}")
         corrompus = [j.nom for j in self.joueurs.values() if j.corrompu]
         revelation = f" Corrompu(s) : {', '.join(corrompus)}." if corrompus else ""
         self._notifier_tous(f"Fin de partie — Vainqueurs : {vainqueur} ({motif}){revelation}", critique=True)
@@ -1004,29 +1116,290 @@ class PartieManhunt:
             j.position_reelle = None
         self.historique_revelations.clear()
 
+    # ------------------------------------------------------------------ événements aléatoires
+    def _declencher_evenement(self, now: float):
+        self.nb_evenements += 1
+        if self.nb_evenements % 2 == 1:
+            self._journal("Événement aléatoire : révélation flash des fugitifs.")
+            self.revelations_effectuees = self.revelations_effectuees  # la révélation périodique garde son rythme
+            self._generer_revelations_fugitifs(now)
+        else:
+            self._journal("Événement aléatoire : contre-révélation (les fugitifs voient les chasseurs).")
+            self.chasseurs_reperes = [
+                {
+                    "id": uuid.uuid4().hex[:12],
+                    "centre": j.position_reelle.decaler_aleatoirement(self.config.rayon_incertitude_revelation_m),
+                    "rayon": self.config.rayon_incertitude_revelation_m,
+                    "ts": now,
+                }
+                for j in self.joueurs.values()
+                if j.role == Role.CHASSEUR and j.est_actif and j.position_reelle
+            ]
+            duree = int(self.config.duree_effet_evenement_sec)
+            self._notifier_equipe(Role.FUGITIF, f"Contre-révélation ! La position approximative des chasseurs s'affiche {duree} s.", critique=True)
+            self._notifier_equipe(Role.CHASSEUR, f"Contre-révélation ! Les fugitifs voient votre position approximative pendant {duree} s.", critique=True)
+
+    # ------------------------------------------------------------------ prêt, équipes, modération
+    def basculer_pret(self, id_joueur: str) -> bool:
+        if self.phase != PhaseJeu.PREPARATION:
+            raise RuntimeError("Le salon est fermé.")
+        j = self.joueurs.get(id_joueur)
+        if not j:
+            raise ValueError("Joueur inconnu.")
+        j.pret = not j.pret
+        return j.pret
+
+    def definir_equipe(self, id_demandeur: str, pid: str, chasseur: bool) -> str:
+        self._exiger_organisateur(id_demandeur)
+        if self.phase != PhaseJeu.PREPARATION:
+            raise RuntimeError("Les équipes ne se modifient que dans le salon.")
+        j = self._joueur_par_pid(pid)
+        if self._est_observateur(j.id_joueur):
+            raise ValueError("L'organisateur observateur ne joue pas.")
+        self.equipes_manuelles = True
+        if chasseur:
+            self.chasseurs_choisis.add(j.id_joueur)
+        else:
+            self.chasseurs_choisis.discard(j.id_joueur)
+        return f"{j.nom} : {'chasseur' if chasseur else 'fugitif'} (équipes manuelles actives)."
+
+    def tirage_au_sort(self, id_demandeur: str) -> str:
+        self._exiger_organisateur(id_demandeur)
+        if self.phase != PhaseJeu.PREPARATION:
+            raise RuntimeError("Les équipes ne se modifient que dans le salon.")
+        self.equipes_manuelles = False
+        self.chasseurs_choisis.clear()
+        return "Retour au tirage au sort automatique."
+
+    def admin_eliminer(self, id_demandeur: str, pid: str) -> str:
+        self._exiger_organisateur(id_demandeur)
+        if self.phase not in (PhaseJeu.AVANCE_FUGITIFS, PhaseJeu.CHASSE, PhaseJeu.EN_PAUSE):
+            raise RuntimeError("Aucune partie en cours.")
+        j = self._joueur_par_pid(pid)
+        if not j.est_actif:
+            raise ValueError(f"{j.nom} n'est déjà plus en jeu.")
+        j.statut = StatutJoueur.ELIMINE
+        self._journal(f"{j.nom} a été éliminé par l'organisateur.")
+        self._notifier_joueur(j, "Tu as été éliminé par l'organisateur.", critique=True)
+        self._verifier_conditions_victoire()
+        return f"{j.nom} éliminé."
+
+    def admin_exclure(self, id_demandeur: str, pid: str) -> Tuple[str, Optional[str]]:
+        """Salon : retire le joueur (et l'empêche de revenir). En partie : élimine. Renvoie (message, id retiré)."""
+        self._exiger_organisateur(id_demandeur)
+        j = self._joueur_par_pid(pid)
+        if j.id_joueur == self.organisateur_id:
+            raise ValueError("Tu ne peux pas t'exclure toi-même.")
+        if self.phase == PhaseJeu.PREPARATION:
+            self.exclus.add(j.id_joueur)
+            self.chasseurs_choisis.discard(j.id_joueur)
+            del self.joueurs[j.id_joueur]
+            self._journal(f"{j.nom} a été exclu du salon.")
+            return f"{j.nom} exclu du salon.", j.id_joueur
+        return self.admin_eliminer(id_demandeur, pid), None
+
+    def admin_reintegrer(self, id_demandeur: str, pid: str) -> str:
+        self._exiger_organisateur(id_demandeur)
+        if self.phase not in (PhaseJeu.AVANCE_FUGITIFS, PhaseJeu.CHASSE, PhaseJeu.EN_PAUSE):
+            raise RuntimeError("Aucune partie en cours.")
+        j = self._joueur_par_pid(pid)
+        if j.statut not in (StatutJoueur.ELIMINE, StatutJoueur.ABANDONNE, StatutJoueur.CAPTURE):
+            raise ValueError(f"{j.nom} est déjà en jeu.")
+        j.sorti_ts = None
+        j.debut_avertissement_ts = None
+        j.mesures_hors_zone_consecutives = 0
+        j.debut_sortie_ts = None
+        j.gel_cumule_sec = 0.0
+        if j.connecte:
+            j.statut = StatutJoueur.EN_JEU
+        else:
+            j.statut_avant_deconnexion = StatutJoueur.EN_JEU
+            j.statut = StatutJoueur.DECONNECTE
+            j.deconnecte_depuis_ts = self._now()
+        self.exclus.discard(j.id_joueur)
+        self._journal(f"{j.nom} a été réintégré par l'organisateur.")
+        self._notifier_joueur(j, "Tu as été réintégré dans la partie.", critique=True)
+        return f"{j.nom} réintégré."
+
+    # ------------------------------------------------------------------ réglages
+    def resume_reglages(self) -> dict:
+        c = self.config
+        return {
+            "avance_min": round(c.duree_avance_sec / 60, 1),
+            "chasse_min": round(c.duree_chasse_sec / 60, 1),
+            "revelation_min": round(c.intervalle_revelation_sec / 60, 1),
+            "diametre_m": int(c.diametre_initial_m),
+            "admin_joue": c.admin_joue,
+            "evenements": c.evenements_actifs,
+        }
+
+    @staticmethod
+    def _nombre(valeurs: dict, cle: str, lo: float, hi: float) -> float:
+        try:
+            v = float(valeurs[cle])
+        except (TypeError, ValueError):
+            raise ValueError(f"Valeur invalide pour « {cle} ».")
+        if not math.isfinite(v) or not (lo <= v <= hi):
+            raise ValueError(f"« {cle} » doit être entre {lo:g} et {hi:g}.")
+        return v
+
+    def appliquer_reglages(self, id_demandeur: str, valeurs: dict) -> str:
+        self._exiger_organisateur(id_demandeur)
+        if not isinstance(valeurs, dict):
+            raise ValueError("Réglages invalides.")
+        cfg = self.config
+        actuel = self.resume_reglages()
+        connus = set(actuel)
+        inconnus = set(valeurs) - connus
+        if inconnus:
+            raise ValueError("Réglage inconnu : " + ", ".join(sorted(map(str, inconnus))))
+        if self.phase == PhaseJeu.FIN:
+            raise RuntimeError("La partie est terminée.")
+
+        lobby = self.phase == PhaseJeu.PREPARATION
+        nouveau: Dict[str, object] = {}
+        if "revelation_min" in valeurs:
+            nouveau["revelation_min"] = self._nombre(valeurs, "revelation_min", 1, 15)
+        if "evenements" in valeurs:
+            nouveau["evenements"] = bool(valeurs["evenements"])
+        if "chasse_min" in valeurs:
+            v = self._nombre(valeurs, "chasse_min", 10, 180)
+            if lobby or v != actuel["chasse_min"]:
+                if not lobby and v < cfg.duree_chasse_sec / 60:
+                    raise ValueError("En cours de partie, tu peux seulement prolonger la chasse.")
+                nouveau["chasse_min"] = v
+        for cle, lo, hi in (("avance_min", 1, 30), ("diametre_m", 200, 3000)):
+            if cle in valeurs:
+                v = self._nombre(valeurs, cle, lo, hi)
+                if lobby:
+                    nouveau[cle] = v
+                elif v != actuel[cle]:
+                    raise ValueError(f"« {cle} » ne se règle que dans le salon.")
+        if "admin_joue" in valeurs:
+            v = bool(valeurs["admin_joue"])
+            if lobby:
+                nouveau["admin_joue"] = v
+            elif v != actuel["admin_joue"]:
+                raise ValueError("« admin_joue » ne se règle que dans le salon.")
+
+        # tout est validé : on applique
+        if "avance_min" in nouveau:
+            cfg.duree_avance_sec = float(nouveau["avance_min"]) * 60
+        if "chasse_min" in nouveau:
+            cfg.duree_chasse_sec = float(nouveau["chasse_min"]) * 60
+            if lobby:  # les réductions restent à 1/4, 2/4, 3/4 de la chasse (15/30/45 min pour 60 min)
+                cfg.intervalle_reduction_sec = cfg.duree_chasse_sec / (cfg.nb_reductions + 1)
+        if "diametre_m" in nouveau:
+            cfg.diametre_initial_m = float(nouveau["diametre_m"])
+            self.zone.diametre = cfg.diametre_initial_m
+        if "admin_joue" in nouveau:
+            cfg.admin_joue = bool(nouveau["admin_joue"])
+        if "evenements" in nouveau:
+            cfg.evenements_actifs = bool(nouveau["evenements"])
+            if not cfg.evenements_actifs:
+                self.prochain_evenement_sec = None
+        if "revelation_min" in nouveau:
+            cfg.intervalle_revelation_sec = float(nouveau["revelation_min"]) * 60
+            if self.debut_chasse_ts is not None and self.phase in (PhaseJeu.CHASSE, PhaseJeu.EN_PAUSE):
+                ecoule = self._temps_ecoule(self.debut_chasse_ts, self._now())
+                self.revelations_effectuees = int(ecoule // cfg.intervalle_revelation_sec)
+        self._journal("Réglages modifiés par l'organisateur.")
+        return "Réglages enregistrés."
+
+    # ------------------------------------------------------------------ stats de fin
+    def _calculer_stats_fin(self):
+        fin = self._now()
+        debut = self.debut_avance_ts or fin
+        lignes = []
+        for jid, j in self._participants().items():
+            if j.role is None:
+                continue
+            role = "corrompu" if j.corrompu else j.role.value
+            if j.role == Role.FUGITIF:
+                borne = j.libre_jusqua_ts or j.sorti_ts or fin
+                libre_min = round(max(0.0, borne - debut) / 60, 1)
+            else:
+                libre_min = None
+            lignes.append({
+                "nom": j.nom, "role": role, "statut": j.statut.value,
+                "captures": j.captures_faites, "trahisons": j.trahisons_faites,
+                "distance_m": int(j.distance_m), "libre_min": libre_min,
+            })
+        self.stats_fin = lignes
+
+    # ------------------------------------------------------------------ tableau de bord organisateur
+    def vue_admin(self, id_demandeur: str) -> dict:
+        """Tout ce que l'organisateur voit en plus. Les secrets ne sont montrés que s'il ne joue pas (ou après la fin)."""
+        now = self._now()
+        observ = self._est_observateur(id_demandeur)
+        voir_tout = observ or self.phase == PhaseJeu.FIN
+        lobby = self.phase == PhaseJeu.PREPARATION
+
+        roster = []
+        for jid, j in self.joueurs.items():
+            ligne = {
+                "pid": j.id_public, "nom": j.nom, "connecte": j.connecte, "gps": self.etat_gps(j, now),
+                "statut": j.statut.value, "pret": j.pret,
+                "precision_m": int(j.precision_recue_m) if j.precision_recue_m < 999 else None,
+                "sauts_gps": j.sauts_suspects,
+                "organisateur": jid == self.organisateur_id, "observateur": self._est_observateur(jid),
+            }
+            if voir_tout and j.role is not None:
+                ligne["role"] = "corrompu" if j.corrompu else j.role.value
+            if lobby:
+                ligne["chasseur_choisi"] = jid in self.chasseurs_choisis
+            roster.append(ligne)
+
+        journal = [
+            {"ts": e["ts"], "txt": e["txt"]} for e in self.journal if voir_tout or e["public"]
+        ][-40:]
+
+        positions = None
+        if observ and not lobby and self.phase != PhaseJeu.FIN:
+            positions = [
+                {
+                    "nom": j.nom, "role": "corrompu" if j.corrompu else (j.role.value if j.role else None),
+                    "statut": j.statut.value, "lat": j.position_reelle.lat, "lon": j.position_reelle.lon,
+                }
+                for j in self._participants().values() if j.position_reelle
+            ]
+        return {
+            "roster": roster, "journal": journal, "observateur": observ, "positions": positions,
+            "peut_traces": voir_tout and self.phase != PhaseJeu.PREPARATION,
+            "equipes_manuelles": self.equipes_manuelles, "reglages": self.resume_reglages(),
+        }
+
+    def historique_pour_admin(self, id_demandeur: str) -> dict:
+        self._exiger_organisateur(id_demandeur)
+        if not (self._est_observateur(id_demandeur) or self.phase == PhaseJeu.FIN):
+            raise PermissionError("Les traces ne sont visibles que si tu observes sans jouer, ou une fois la partie finie.")
+        res = {}
+        for j in self._participants().values():
+            pts = list(j.trace)
+            if len(pts) > 200:
+                pas = len(pts) / 200.0
+                pts = [pts[int(i * pas)] for i in range(200)] + [pts[-1]]
+            if pts:
+                res[j.id_public] = {
+                    "nom": j.nom, "role": "corrompu" if j.corrompu else (j.role.value if j.role else None),
+                    "points": [list(p) for p in pts],
+                }
+        return res
+
     # ------------------------------------------------------------------ vue filtrée par joueur
     @staticmethod
     def _c(c: Coordonnees) -> dict:
         return {"lat": c.lat, "lon": c.lon}
 
     def roster_salon(self) -> List[dict]:
-        """Ce que tout le monde peut voir dans le salon : pseudo, connecté, GPS prêt. Rien d'autre."""
-        now = self._now()
-        return [
-            {"nom": j.nom, "connecte": j.connecte, "gps": self.etat_gps(j, now), "organisateur": jid == self.organisateur_id}
-            for jid, j in self.joueurs.items()
-        ]
-
-    def roster_admin(self) -> List[dict]:
-        """Vue organisateur en cours de partie : statut technique uniquement (jamais rôles ni positions)."""
+        """Ce que tout le monde voit dans le salon : pseudo, connecté, GPS, prêt. Rien d'autre."""
         now = self._now()
         return [
             {
-                "nom": j.nom, "connecte": j.connecte, "gps": self.etat_gps(j, now),
-                "statut": j.statut.value, "precision_m": int(j.precision_recue_m) if j.precision_recue_m < 999 else None,
-                "sauts_gps": j.sauts_suspects,
+                "nom": j.nom, "connecte": j.connecte, "gps": self.etat_gps(j, now), "pret": j.pret,
+                "organisateur": jid == self.organisateur_id, "observateur": self._est_observateur(jid),
             }
-            for j in self.joueurs.values()
+            for jid, j in self.joueurs.items()
         ]
 
     def obtenir_etat_interface_joueur(self, id_joueur: str) -> dict:
@@ -1097,6 +1470,13 @@ class PartieManhunt:
         if self.zone.couleur == "ORANGE" and self.zone.prochain_centre and self.zone.prochain_diametre:
             prochaine_zone = {"centre": self._c(self.zone.prochain_centre), "diametre_m": self.zone.prochain_diametre}
 
+        chasseurs_reperes = []
+        if joueur.role == Role.FUGITIF and not joueur.corrompu:
+            chasseurs_reperes = [
+                {"id": r["id"], "centre": self._c(r["centre"]), "rayon_m": r["rayon"], "age_s": int(max(0, now - r["ts"]))}
+                for r in self.chasseurs_reperes
+            ]
+
         revelees = []
         if camp_chasseur:
             for r in self.historique_revelations:
@@ -1143,6 +1523,7 @@ class PartieManhunt:
                 "prochaine_zone": prochaine_zone,
                 "corrompus_allies": allies_corrompus,
                 "positions_revelees_equipe": revelees,
+                "chasseurs_reperes": chasseurs_reperes,
             },
             "bas_ecran": {
                 "mon_role": role_txt,
@@ -1158,7 +1539,11 @@ class PartieManhunt:
                 },
                 "gagnant": self.gagnant,
                 "motif_fin": self.motif_fin,
+                "stats_fin": self.stats_fin if self.phase == PhaseJeu.FIN else None,
+                "observateur": self._est_observateur(id_joueur),
+                "pret": joueur.pret,
             },
+            "reglages": self.resume_reglages(),
             "salon": self.roster_salon() if self.phase == PhaseJeu.PREPARATION else None,
             "nb_joueurs": len(self.joueurs),
         }
