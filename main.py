@@ -73,6 +73,7 @@ def creer_config() -> ConfigJeu:
     cfg.duree_chasse_sec = _env_float("MANHUNT_CHASSE_SEC", cfg.duree_chasse_sec)
     cfg.intervalle_revelation_sec = _env_float("MANHUNT_REVELATION_SEC", cfg.intervalle_revelation_sec)
     cfg.intervalle_reduction_sec = _env_float("MANHUNT_REDUCTION_SEC", cfg.intervalle_reduction_sec)
+    cfg.duree_reduction_sec = _env_float("MANHUNT_DUREE_REDUCTION_SEC", cfg.duree_reduction_sec)
     return cfg
 
 
