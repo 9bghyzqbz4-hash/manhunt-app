@@ -146,7 +146,7 @@ def construire_etat(partie: PartieManhunt, id_joueur: str) -> tuple:
     est_admin = id_joueur == partie.organisateur_id
     etat["bas_ecran"]["est_admin"] = est_admin
     etat["bas_ecran"]["code_partie"] = partie.code_participation if est_admin else None
-    etat["admin"] = partie.roster_admin() if est_admin else None
+    etat["admin"] = partie.vue_admin(id_joueur) if est_admin else None
     notifs, total = partie.recuperer_notifications(id_joueur)
     etat["notifications"] = notifs
     return json.dumps(etat, separators=(",", ":")), total
@@ -400,6 +400,37 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                                 pass
                     else:
                         await reponse_info(websocket, info="Erreur : réservé à l'organisateur.", erreur=True)
+
+                elif action == "pret":
+                    partie.basculer_pret(id_joueur)
+
+                elif action in ("equipe", "tirage", "exclure", "eliminer", "reintegrer", "reglages", "historique"):
+                    # Commandes d'organisateur : chaque méthode du moteur re-vérifie les droits côté serveur.
+                    pid = str(data.get("pid", ""))[:16]
+                    if action == "equipe":
+                        msg = partie.definir_equipe(id_joueur, pid, bool(data.get("chasseur")))
+                    elif action == "tirage":
+                        msg = partie.tirage_au_sort(id_joueur)
+                    elif action == "eliminer":
+                        msg = partie.admin_eliminer(id_joueur, pid)
+                    elif action == "reintegrer":
+                        msg = partie.admin_reintegrer(id_joueur, pid)
+                    elif action == "reglages":
+                        msg = partie.appliquer_reglages(id_joueur, data.get("valeurs") or {})
+                    elif action == "exclure":
+                        msg, retire = partie.admin_exclure(id_joueur, pid)
+                        ws_retire = srv.connexions.get(retire) if retire else None
+                        if ws_retire is not None:
+                            try:
+                                await reponse_info(ws_retire, info="Tu as été exclu du salon par l'organisateur.",
+                                                   rejoint=False, erreur=True)
+                            except Exception:
+                                pass
+                    else:  # historique
+                        await websocket.send_text(json.dumps({"historique": partie.historique_pour_admin(id_joueur)}))
+                        msg = None
+                    if msg:
+                        await reponse_info(websocket, info=msg)
 
                 elif action == "sos":
                     partie.declencher_sos(id_joueur, str(data.get("message", "Urgence"))[:100])
