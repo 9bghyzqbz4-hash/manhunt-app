@@ -22,6 +22,7 @@ logger = logging.getLogger("manhunt.moteur")
 # PARAMÈTRES (répartition 40 % chasseurs / 60 % fugitifs)
 # ==============================================================================
 MIN_JOUEURS = 2
+MIN_JOUEURS_DUO = 4   # les duos se débloquent à partir de 4 joueurs
 PROPORTION_CHASSEURS = 0.4
 
 
@@ -40,14 +41,16 @@ class ConfigJeu:
     diametre_minimal_m: float = 100.0
     delai_retour_zone_sec: float = 60.0         # temps pour revenir en zone
     max_joueurs: int = 40
+    proportion_chasseurs: float = PROPORTION_CHASSEURS   # part de chasseurs tirés au sort (0.4 = 40 %)
+    mode_duo: bool = True                   # jeu en duo (à partir de 4 joueurs) : le tirage au sort attribue les rôles par duo
 
     # --- Capture ---
-    distance_max_capture_m: float = 30.0
-    capture_marge_gps_max_m: float = 25.0       # la marge d'imprécision GPS est plafonnée
-    capture_age_position_max_sec: float = 30.0  # positions plus vieilles = capture refusée
-    cooldown_capture_sec: float = 20.0          # anti-spam d'une demande de capture
-    exiger_confirmation_fugitif: bool = True
-    expiration_demande_capture_sec: float = 30.0
+    # Capture AUTOMATIQUE : un chasseur qui reste à portée d'un fugitif le capture, sans bouton ni confirmation
+    distance_max_capture_m: float = 10.0        # distance mesurée entre le chasseur et le fugitif
+    capture_contact_sec: float = 3.0            # temps passé à portée avant la capture (évite les faux positifs GPS)
+    capture_precision_max_m: float = 25.0       # les deux GPS doivent être au moins aussi précis (± m)
+    capture_age_auto_max_sec: float = 10.0      # ... et les deux positions doivent dater de moins de X secondes
+    capture_age_position_max_sec: float = 30.0  # fraîcheur utilisée pour la trahison
 
     # --- Révélations ---
     rayon_incertitude_revelation_m: float = 80.0     # rayon du cercle de révélation (la vraie position est dans ~75 % de ce rayon)
@@ -82,6 +85,133 @@ class ConfigJeu:
     admin_joue: bool = True                 # False : l'organisateur observe sans jouer (tableau de bord complet)
     evenements_actifs: bool = False         # événements aléatoires pendant la chasse (désactivés par défaut)
     duree_effet_evenement_sec: float = 90.0
+
+
+# ==============================================================================
+# RÉGLAGES DE L'ORGANISATEUR (une seule liste : le serveur valide, l'écran s'en sert pour se construire)
+# ==============================================================================
+@dataclass(frozen=True)
+class Reglage:
+    cle: str
+    groupe: str
+    libelle: str
+    attr: str                       # nom du champ dans ConfigJeu
+    quand: str                      # "salon" : avant le lancement | "live" : aussi en partie | "prolonger" : en partie, seulement augmenter
+    type: str = "nombre"            # "nombre" | "bool" | "choix"
+    lo: float = 0.0
+    hi: float = 0.0
+    pas: float = 1.0
+    facteur: float = 1.0            # valeur du jeu = valeur affichée x facteur (ex. minutes -> secondes)
+    entier: bool = False
+    choix: Tuple[Tuple[str, str], ...] = ()
+    aide: str = ""
+
+
+REGLAGES: Tuple[Reglage, ...] = (
+    # --- Durées ---
+    Reglage("avance_min", "Durées", "Avance des fugitifs (min)", "duree_avance_sec", "salon", lo=1, hi=30, pas=0.5, facteur=60,
+            aide="Temps pendant lequel les fugitifs partent avant les chasseurs."),
+    Reglage("chasse_min", "Durées", "Durée de la chasse (min)", "duree_chasse_sec", "prolonger", lo=10, hi=180, pas=5, facteur=60,
+            aide="En partie, tu peux seulement la prolonger. Les réductions de zone se calent sur cette durée au lancement."),
+    # --- Zone ---
+    Reglage("diametre_m", "Zone de jeu", "Diamètre de départ (m)", "diametre_initial_m", "salon", lo=200, hi=3000, pas=50),
+    Reglage("diametre_final_m", "Zone de jeu", "Diamètre minimal (m)", "diametre_minimal_m", "salon", lo=50, hi=1000, pas=10,
+            aide="La zone ne descend jamais en dessous. Chaque réduction divise le diamètre par 2 jusqu'à cette limite."),
+    Reglage("nb_reductions", "Zone de jeu", "Nombre de réductions", "nb_reductions", "salon", lo=0, hi=6, pas=1, entier=True,
+            aide="0 = la zone ne rétrécit jamais. Elles sont réparties régulièrement sur la chasse."),
+    Reglage("duree_reduction_min", "Zone de jeu", "Durée d'un rétrécissement (min)", "duree_reduction_sec", "live", lo=0.5, hi=15, pas=0.5, facteur=60,
+            aide="Temps que met la zone à se resserrer. Plafonné à la moitié de l'écart entre deux réductions."),
+    Reglage("delai_retour_zone_sec", "Zone de jeu", "Délai pour revenir en zone (s)", "delai_retour_zone_sec", "live", lo=10, hi=300, pas=5,
+            aide="Temps accordé à un joueur sorti de la zone avant élimination."),
+    Reglage("marge_tolerance_zone_m", "Zone de jeu", "Tolérance au bord de la zone (m)", "marge_tolerance_zone_m", "live", lo=0, hi=50, pas=1,
+            aide="Marge avant qu'une sortie soit comptée (compense le GPS)."),
+    Reglage("mode_selection_centre", "Zone de jeu", "Position des prochaines zones", "mode_selection_centre", "live", type="choix",
+            choix=(("aleatoire_valide", "Aléatoire"), ("barycentre_joueurs", "Vers les joueurs")),
+            aide="Aléatoire : imprévisible. Vers les joueurs : la zone se recentre où se trouvent les joueurs en jeu."),
+    Reglage("maintenir_diametre_final_100m", "Zone de jeu", "Garder le diamètre minimal jusqu'au bout", "maintenir_diametre_final_100m", "salon", type="bool",
+            aide="Désactivé : dans les 5 dernières minutes, la zone passe à 50 m."),
+    # --- Équipes ---
+    Reglage("proportion_pct", "Équipes", "Part de chasseurs (%)", "proportion_chasseurs", "salon", lo=10, hi=70, pas=5, facteur=0.01,
+            aide="Pour le tirage au sort (appliqué aux duos si le jeu en duo est actif). Il reste toujours au moins 1 camp de chaque."),
+    Reglage("mode_duo", "Équipes", "Jeu en duo (dès 4 joueurs)", "mode_duo", "salon", type="bool",
+            aide="Les joueurs se choisissent un partenaire dans le salon. Les deux ont ensuite le même rôle (duo de chasseurs ou duo de fugitifs)."),
+    Reglage("max_joueurs", "Équipes", "Nombre maximum de joueurs", "max_joueurs", "salon", lo=2, hi=60, pas=1, entier=True),
+    Reglage("admin_joue", "Équipes", "L'organisateur joue", "admin_joue", "salon", type="bool",
+            aide="Désactivé : tu observes toute la partie sans jouer (carte complète, traces)."),
+    # --- Révélations GPS ---
+    Reglage("revelation_min", "Révélations GPS", "Révélation toutes les (min)", "intervalle_revelation_sec", "live", lo=1, hi=15, pas=0.5, facteur=60),
+    Reglage("rayon_revelation_m", "Révélations GPS", "Rayon du cercle de révélation (m)", "rayon_incertitude_revelation_m", "live", lo=15, hi=200, pas=5,
+            aide="Plus c'est petit, plus la position révélée est précise."),
+    Reglage("max_revelations_par_fugitif", "Révélations GPS", "Anciens cercles gardés par fugitif", "max_revelations_par_fugitif", "live", lo=1, hi=6, pas=1, entier=True),
+    Reglage("evenements", "Révélations GPS", "Événements aléatoires", "evenements_actifs", "live", type="bool",
+            aide="Révélations flash et contre-révélations pendant la chasse."),
+    Reglage("duree_effet_evenement_sec", "Révélations GPS", "Durée des effets d'événement (s)", "duree_effet_evenement_sec", "live", lo=30, hi=300, pas=10),
+    # --- Capture & corrompus ---
+    Reglage("mode_capture", "Capture et corrompus", "Quand un fugitif est capturé", "mode_capture", "salon", type="choix",
+            choix=(("corrompu", "Il devient corrompu (traître secret)"), ("elimine", "Il est éliminé")),),
+    Reglage("distance_max_capture_m", "Capture et corrompus", "Distance de capture automatique (m)", "distance_max_capture_m", "live", lo=3, hi=100, pas=1,
+            aide="Un chasseur qui reste à cette distance d'un fugitif le capture tout seul, sans bouton."),
+    Reglage("capture_contact_sec", "Capture et corrompus", "Temps de contact avant capture (s)", "capture_contact_sec", "live", lo=0, hi=30, pas=1,
+            aide="Temps à rester à portée. 0 = capture immédiate. Un peu de délai évite les captures dues à un coup de GPS."),
+    Reglage("capture_precision_max_m", "Capture et corrompus", "Précision GPS requise pour capturer (± m)", "capture_precision_max_m", "live", lo=5, hi=50, pas=5,
+            aide="Si le GPS d'un des deux est moins précis que ça, aucune capture (évite les faux positifs)."),
+    Reglage("portee_trahison_m", "Capture et corrompus", "Portée de la trahison (m)", "portee_trahison_m", "live", lo=50, hi=1000, pas=10,
+            aide="Un corrompu signale les fugitifs qui sont à cette distance de lui."),
+    Reglage("rayon_revelation_trahison_m", "Capture et corrompus", "Rayon du signalement d'un traître (m)", "rayon_revelation_trahison_m", "live", lo=15, hi=200, pas=5),
+    Reglage("cooldown_trahison_min", "Capture et corrompus", "Délai entre deux trahisons (min)", "cooldown_trahison_sec", "live", lo=0.5, hi=30, pas=0.5, facteur=60),
+    # --- GPS & sécurité ---
+    Reglage("seuil_precision_gps_max_m", "GPS et sécurité", "Précision GPS minimale acceptée (± m)", "seuil_precision_gps_max_m", "live", lo=20, hi=200, pas=5,
+            aide="Les positions moins précises que ça sont ignorées."),
+    Reglage("fraicheur_gps_max_sec", "GPS et sécurité", "Âge maximal d'une position (s)", "fraicheur_gps_max_sec", "live", lo=15, hi=120, pas=5),
+    Reglage("timeout_gps_inactif_sec", "GPS et sécurité", "Signal GPS déclaré perdu après (s)", "timeout_gps_inactif_sec", "live", lo=10, hi=120, pas=5),
+    Reglage("delai_max_deconnexion_min", "GPS et sécurité", "Élimination après déconnexion (min)", "delai_max_deconnexion_sec", "live", lo=1, hi=60, pas=1, facteur=60,
+            aide="Un joueur resté hors ligne aussi longtemps est éliminé."),
+    Reglage("vitesse_max_plausible_ms", "GPS et sécurité", "Vitesse maximale plausible (m/s)", "vitesse_max_plausible_ms", "live", lo=5, hi=40, pas=1,
+            aide="Au-delà, un saut de position est signalé comme suspect et ignoré (jamais de pénalité). 15 m/s = 54 km/h."),
+    Reglage("cooldown_sos_sec", "GPS et sécurité", "Délai entre deux SOS (s)", "cooldown_sos_sec", "live", lo=10, hi=300, pas=10),
+)
+REGLAGES_PAR_CLE: Dict[str, Reglage] = {r.cle: r for r in REGLAGES}
+# Ce que tous les joueurs voient du salon (le reste n'est visible que de l'organisateur)
+REGLAGES_PUBLICS = ("avance_min", "chasse_min", "diametre_m", "proportion_pct", "revelation_min", "rayon_revelation_m", "evenements")
+
+PRESETS_REGLAGES = (
+    {"nom": "Rapide (30 min)", "valeurs": {"avance_min": 3, "chasse_min": 30, "diametre_m": 500, "revelation_min": 3, "duree_reduction_min": 3}},
+    {"nom": "Standard (1 h)", "valeurs": {"avance_min": 5, "chasse_min": 60, "diametre_m": 800, "revelation_min": 5, "duree_reduction_min": 5}},
+    {"nom": "Longue (1 h 30)", "valeurs": {"avance_min": 10, "chasse_min": 90, "diametre_m": 1500, "revelation_min": 7, "duree_reduction_min": 8}},
+)
+
+
+def _afficher(r: Reglage, valeur):
+    """Valeur du jeu -> valeur montrée à l'organisateur (minutes, pourcentage...)."""
+    if r.type != "nombre":
+        return valeur
+    if valeur is None:
+        valeur = r.hi * r.facteur
+    v = round(float(valeur) / r.facteur, 2)
+    return int(round(v)) if r.entier else v
+
+
+def _vers_config(r: Reglage, v):
+    """Valeur saisie -> valeur du jeu."""
+    if r.type != "nombre":
+        return v
+    c = float(v) * r.facteur
+    return int(round(c)) if r.entier else round(c, 6)
+
+
+def _schema_reglages() -> dict:
+    defaut = ConfigJeu()
+    champs = []
+    for r in REGLAGES:
+        champs.append({
+            "cle": r.cle, "groupe": r.groupe, "libelle": r.libelle, "type": r.type, "quand": r.quand,
+            "lo": r.lo, "hi": r.hi, "pas": r.pas, "choix": [list(c) for c in r.choix], "aide": r.aide,
+            "defaut": _afficher(r, getattr(defaut, r.attr)),
+        })
+    return {"champs": champs, "presets": list(PRESETS_REGLAGES)}
+
+
+SCHEMA_REGLAGES = _schema_reglages()
 
 
 # ==============================================================================
@@ -158,7 +288,7 @@ class RevelationGPS:
 
 
 @dataclass
-class DemandeCapture:
+class DemandeCapture:  # conservée uniquement pour relire d'anciennes sauvegardes (la capture se fait maintenant automatiquement)
     id_demande: str
     id_chasseur: str
     id_fugitif: str
@@ -208,6 +338,7 @@ class Joueur:
 
     id_public: str = field(default_factory=lambda: uuid.uuid4().hex[:8])  # sans danger : sert aux actions admin
     pret: bool = False
+    partenaire: Optional[str] = None        # id du partenaire de duo (salon)
     distance_m: float = 0.0
     captures_faites: int = 0
     trahisons_faites: int = 0
@@ -252,7 +383,7 @@ def _mmss(sec: float) -> str:
 VERSION_SAUVEGARDE = 1
 _CLASSES = {c.__name__: c for c in (Coordonnees, Notification, RevelationGPS, DemandeCapture, Joueur, ZoneDeJeu, ConfigJeu)}
 _ENUMS = {c.__name__: c for c in (Role, StatutJoueur, PhaseJeu)}
-_NON_SAUVEGARDES = {"_log", "_horloge", "_rng"}
+_NON_SAUVEGARDES = {"_log", "_horloge", "_rng", "_contacts"}
 
 
 def _enc(o):
@@ -329,7 +460,7 @@ class PartieManhunt:
         self.points_valides_carte: List[Coordonnees] = points_valides_carte
 
         self.historique_revelations: List[RevelationGPS] = []
-        self.demandes_capture: Dict[str, DemandeCapture] = {}
+        self._contacts: Dict[str, float] = {}   # fugitif -> secondes passées à portée d'un chasseur (non sauvegardé)
         self.alertes_securite: Deque[dict] = deque(maxlen=100)
 
         self.debut_avance_ts: Optional[float] = None
@@ -355,6 +486,7 @@ class PartieManhunt:
         self.prochain_evenement_sec: Optional[float] = None
         self.chasseurs_reperes: List[dict] = []
         self.nb_evenements: int = 0
+        self.invitations_duo: Dict[str, str] = {}   # inviteur -> invité (invitations de duo en attente)
 
     # ------------------------------------------------------------------ utilitaires
     def _journal(self, texte: str, public: bool = True):
@@ -488,6 +620,7 @@ class PartieManhunt:
         """Uniquement en salon d'attente."""
         if self.phase == PhaseJeu.PREPARATION:
             self.joueurs.pop(id_joueur, None)
+            self._nettoyer_duos()
 
     def constituer_equipes(self, ids_chasseurs: Optional[List[str]] = None, manuel: bool = False):
         if self.phase != PhaseJeu.PREPARATION:
@@ -497,11 +630,17 @@ class PartieManhunt:
         if nb_total < MIN_JOUEURS:
             raise ValueError(f"Il faut au moins {MIN_JOUEURS} joueurs pour lancer la partie.")
 
-        nb_chasseurs_attendu = max(1, round(nb_total * PROPORTION_CHASSEURS))
+        nb_chasseurs_attendu = min(nb_total - 1, max(1, round(nb_total * self.config.proportion_chasseurs)))
+        duo = self.duo_actif()
+        unites = self._unites(parts, duo)
         if ids_chasseurs is None:
-            ids_uniques = set(random.sample(list(parts.keys()), nb_chasseurs_attendu))
+            # le tirage se fait par unité (un duo entier ou un joueur seul) : un duo reste toujours dans le même camp
+            k = min(len(unites) - 1, max(1, round(len(unites) * self.config.proportion_chasseurs)))
+            ids_uniques = {jid for u in random.sample(unites, k) for jid in u}
         else:
             ids_uniques = set(ids_chasseurs)
+            if duo:
+                ids_uniques |= {parts[i].partenaire for i in list(ids_uniques) if i in parts and parts[i].partenaire in parts}
             if not ids_uniques.issubset(parts.keys()):
                 raise ValueError("Chasseur inconnu.")
             if manuel:
@@ -593,6 +732,7 @@ class PartieManhunt:
             self.temps_pause_cumule += duree
             self.debut_pause_ts = None
             self.phase = self.phase_avant_pause or PhaseJeu.CHASSE
+            self._contacts.clear()   # les positions ont pu bouger pendant la pause
             for j in self.joueurs.values():
                 if j.debut_avertissement_ts:
                     j.debut_avertissement_ts += duree
@@ -613,8 +753,15 @@ class PartieManhunt:
         if self.phase != PhaseJeu.PREPARATION:
             raise RuntimeError("La partie est déjà lancée.")
 
-        # Joueurs qui seront retirés (déconnectés), mais on ne touche à rien avant d'avoir validé
-        a_retirer = [jid for jid, j in self.joueurs.items() if not j.connecte and jid != self.organisateur_id]
+        # Un joueur hors ligne n'est JAMAIS retiré en silence (coupure réseau, écran verrouillé...) :
+        # l'organisateur doit attendre son retour ou l'exclure lui-même depuis le tableau de bord.
+        hors_ligne = [j.nom for jid, j in self._participants().items() if not j.connecte and jid != self.organisateur_id]
+        if hors_ligne:
+            raise RuntimeError(
+                "Hors ligne : " + ", ".join(hors_ligne)
+                + ". Attends leur retour, ou exclus-les depuis le Tableau de bord."
+            )
+        a_retirer: List[str] = []
         presents = {jid: j for jid, j in self._participants().items() if jid not in a_retirer}
 
         if len(presents) < MIN_JOUEURS:
@@ -623,6 +770,14 @@ class PartieManhunt:
         non_prets = [j.nom for jid, j in presents.items() if jid != self.organisateur_id and not j.pret]
         if non_prets:
             raise RuntimeError("Pas encore prêts : " + ", ".join(non_prets))
+
+        if self.duo_actif():
+            seuls = [j.nom for j in presents.values() if j.partenaire is None]
+            if len(seuls) >= 2:
+                raise RuntimeError(
+                    "Pas encore en duo : " + ", ".join(seuls)
+                    + ". Ils doivent se choisir un partenaire (ou touche « Former les duos restants » dans le salon)."
+                )
 
         now = self._now()
         sans_gps = [j.nom for j in presents.values()
@@ -650,10 +805,15 @@ class PartieManhunt:
         choisis = [jid for jid in self.chasseurs_choisis if jid in presents]
         for jid in a_retirer:
             del self.joueurs[jid]
+        duo_en_jeu = self.duo_actif()
         if self.equipes_manuelles:
             self.constituer_equipes(choisis, manuel=True)
         else:
             self.constituer_equipes()
+        if not duo_en_jeu:  # duos inactifs (désactivés ou moins de 4 joueurs) : on oublie les liens éventuels
+            for j in self.joueurs.values():
+                j.partenaire = None
+        self.invitations_duo.clear()
 
         self.zone.centre = centre_joueurs
         self.points_valides_carte = [centre_joueurs.decaler_aleatoirement(250.0) for _ in range(12)]
@@ -829,12 +989,19 @@ class PartieManhunt:
         else:
             self.zone.prochain_centre = random.choice(candidats)
 
+    def _reduction_utile(self) -> bool:
+        z = self.zone
+        if not (z.prochain_centre and z.prochain_diametre):
+            return False
+        return z.prochain_diametre < z.diametre - 0.5 or z.centre.distance_metres(z.prochain_centre) >= 1.0
+
     def _demarrer_reduction_zone(self, ecoule_chasse: float):
         """Lance le rétrécissement progressif vers la prochaine zone (le cercle blanc en pointillés)."""
         z = self.zone
         if z.reduction_debut is not None:  # sécurité : une réduction précédente encore en cours est terminée d'abord
             self._appliquer_reduction_zone()
-        if not (z.prochain_centre and z.prochain_diametre):
+        if not self._reduction_utile():
+            z.couleur = "VERT"  # zone déjà au minimum : rien à rétrécir, pas de fausse alerte
             return
         # La durée ne dépasse jamais la moitié de l'intervalle entre deux paliers (évite tout chevauchement)
         duree = min(self.config.duree_reduction_sec, self.config.intervalle_reduction_sec * 0.5)
@@ -920,99 +1087,37 @@ class PartieManhunt:
         self._notifier_equipe(Role.FUGITIF, "Votre position vient d'être révélée.", critique=True)
         self._notifier_equipe(Role.CHASSEUR, "Nouvelle révélation GPS disponible.")
 
-    def _marge_capture(self, a: Joueur, b: Joueur) -> float:
-        return min(a.precision_gps_m + b.precision_gps_m, self.config.capture_marge_gps_max_m)
+    def _detecter_captures(self, now: float, dt: float):
+        """Capture automatique : un chasseur qui reste à portée d'un fugitif (distance et temps de contact réglables)
+        le capture, sans bouton ni confirmation. Positions fraîches et précises exigées : pas de capture sur un coup de GPS."""
+        cfg = self.config
+        age_max = min(cfg.capture_age_position_max_sec, cfg.capture_age_auto_max_sec)
 
-    def demander_capture(self, id_chasseur: str, id_fugitif: str) -> str:
-        if self.phase != PhaseJeu.CHASSE:
-            raise RuntimeError("Captures possibles uniquement pendant la chasse.")
-        chasseur = self.joueurs.get(id_chasseur)
-        fugitif = self.joueurs.get(id_fugitif)
+        def exploitable(j: Joueur) -> bool:
+            return (j.est_actif and j.position_reelle is not None
+                    and self._position_fraiche(j, now, age_max)
+                    and j.precision_gps_m <= cfg.capture_precision_max_m)
 
-        if not chasseur or chasseur.role != Role.CHASSEUR or not chasseur.est_actif:
-            raise ValueError("Chasseur invalide.")
-        if not fugitif or fugitif.role != Role.FUGITIF or not fugitif.est_actif or fugitif.corrompu:
-            raise ValueError("Fugitif invalide.")
-
-        now = self._now()
-        max_age = self.config.capture_age_position_max_sec
-        if not (self._position_fraiche(chasseur, now, max_age) and self._position_fraiche(fugitif, now, max_age)):
-            raise RuntimeError("Position GPS trop ancienne ou indisponible.")
-
-        distance = chasseur.position_reelle.distance_metres(fugitif.position_reelle)
-        if distance > (self.config.distance_max_capture_m + self._marge_capture(chasseur, fugitif)):
-            raise ValueError(f"Distance trop élevée pour capturer ({round(distance, 1)} m).")
-
-        attente = chasseur.derniere_demande_capture_ts + self.config.cooldown_capture_sec - now
-        if attente > 0:
-            raise RuntimeError(f"Patiente {int(attente) + 1}s avant une nouvelle tentative de capture.")
-
-        for d in self.demandes_capture.values():
-            if (
-                d.id_chasseur == id_chasseur and d.id_fugitif == id_fugitif
-                and not d.validee_fugitif and not d.refusee
-                and (now - d.timestamp_creation) <= self.config.expiration_demande_capture_sec
-            ):
-                raise ValueError("Une demande de capture est déjà en cours pour ce fugitif.")
-
-        chasseur.derniere_demande_capture_ts = now
-        self._journal(f"{chasseur.nom} signale la capture de {fugitif.nom}.", public=False)
-        id_demande = str(uuid.uuid4())
-        self.demandes_capture[id_demande] = DemandeCapture(
-            id_demande=id_demande, id_chasseur=id_chasseur, id_fugitif=id_fugitif, timestamp_creation=now,
-        )
-
-        if not self.config.exiger_confirmation_fugitif:
-            self._finaliser_capture(fugitif, chasseur)
-        else:
-            self._notifier_joueur(
-                fugitif, f"{chasseur.nom} signale votre capture. Confirmez dans l'application.", critique=True,
-            )
-        return id_demande
-
-    def capturer_plus_proche(self, id_chasseur: str) -> str:
-        """Bouton « Capturer » : cible le fugitif le plus proche à portée."""
-        if self.phase != PhaseJeu.CHASSE:
-            raise RuntimeError("Captures possibles uniquement pendant la chasse.")
-        chasseur = self.joueurs.get(id_chasseur)
-        if not chasseur or chasseur.role != Role.CHASSEUR or not chasseur.est_actif or not chasseur.position_reelle:
-            raise ValueError("Chasseur invalide ou sans position GPS.")
-
-        now = self._now()
-        max_age = self.config.capture_age_position_max_sec
-        meilleur: Optional[Tuple[float, Joueur]] = None
+        chasseurs = [j for j in self.joueurs.values() if j.role == Role.CHASSEUR and exploitable(j)]
+        contacts: Dict[str, Joueur] = {}
         for f in self.joueurs.values():
-            if f.role == Role.FUGITIF and f.est_actif and not f.corrompu and self._position_fraiche(f, now, max_age):
-                d = chasseur.position_reelle.distance_metres(f.position_reelle)
-                if d <= self.config.distance_max_capture_m + self._marge_capture(chasseur, f):
-                    if meilleur is None or d < meilleur[0]:
-                        meilleur = (d, f)
-        if meilleur is None:
-            raise ValueError("Aucun fugitif à portée.")
-
-        self.demander_capture(id_chasseur, meilleur[1].id_joueur)
-        return f"Demande de capture envoyée à {meilleur[1].nom}."
-
-    def confirmer_capture_fugitif(self, id_demande: str, id_fugitif: str, accepte: bool):
-        demande = self.demandes_capture.get(id_demande)
-        if not demande or demande.id_fugitif != id_fugitif:
-            raise ValueError("Demande de capture introuvable.")
-        if demande.validee_fugitif or demande.refusee:
-            raise ValueError("Demande déjà traitée.")
-        if self.phase != PhaseJeu.CHASSE:
-            raise RuntimeError("Captures possibles uniquement pendant la chasse.")
-        if (self._now() - demande.timestamp_creation) > self.config.expiration_demande_capture_sec:
-            raise TimeoutError("La demande de capture a expiré.")
-
-        if accepte:
-            demande.validee_fugitif = True
-            self._finaliser_capture(self.joueurs[id_fugitif], self.joueurs.get(demande.id_chasseur))
-        else:
-            demande.refusee = True
-            chasseur = self.joueurs.get(demande.id_chasseur)
-            self._journal(f"{self.joueurs[id_fugitif].nom} conteste la capture.", public=False)
-            if chasseur:
-                self._notifier_joueur(chasseur, "Capture contestée par le fugitif.")
+            if f.role != Role.FUGITIF or f.corrompu or not exploitable(f):
+                continue
+            proche: Optional[Tuple[float, Joueur]] = None
+            for h in chasseurs:
+                d = h.position_reelle.distance_metres(f.position_reelle)
+                if d <= cfg.distance_max_capture_m and (proche is None or d < proche[0]):
+                    proche = (d, h)
+            if proche is not None:
+                contacts[f.id_joueur] = proche[1]
+        # le compteur repart de zéro dès que le contact est rompu
+        self._contacts = {fid: self._contacts.get(fid, 0.0) + dt for fid in contacts}
+        for fid, chasseur in contacts.items():
+            if self.phase == PhaseJeu.FIN:
+                break
+            if self._contacts.get(fid, 0.0) >= cfg.capture_contact_sec:
+                self._contacts.pop(fid, None)
+                self._finaliser_capture(self.joueurs[fid], chasseur)
 
     def _finaliser_capture(self, fugitif: Joueur, chasseur: Optional[Joueur] = None):
         if not fugitif.est_actif or fugitif.role != Role.FUGITIF or fugitif.corrompu:
@@ -1098,10 +1203,6 @@ class PartieManhunt:
         if self.phase in (PhaseJeu.PREPARATION, PhaseJeu.EN_PAUSE, PhaseJeu.FIN):
             return
 
-        # Nettoyage des vieilles demandes de capture
-        for did in [k for k, d in self.demandes_capture.items() if (now - d.timestamp_creation) > 300]:
-            del self.demandes_capture[did]
-
         for j in list(self.joueurs.values()):
             if j.est_actif and j.gps_actif and (now - j.derniere_maj_gps) > cfg.timeout_gps_inactif_sec:
                 j.gps_actif = False
@@ -1156,6 +1257,10 @@ class PartieManhunt:
                 self._verifier_conditions_victoire(temps_ecoule=True)
                 return
 
+            self._detecter_captures(now, dt)
+            if self.phase == PhaseJeu.FIN:
+                return
+
             # Événements aléatoires (option de l'organisateur)
             self.chasseurs_reperes = [r for r in self.chasseurs_reperes if now - r["ts"] <= cfg.duree_effet_evenement_sec]
             if cfg.evenements_actifs:
@@ -1175,7 +1280,8 @@ class PartieManhunt:
             palier_suivant = self.paliers_zone_appliques + 1
             if palier_suivant <= cfg.nb_reductions:
                 temps_avant_reduction = (palier_suivant * cfg.intervalle_reduction_sec) - ecoule_chasse
-                if temps_avant_reduction <= 120 and not self.flags_notifications.get(f"zone_2min_{palier_suivant}"):
+                if temps_avant_reduction <= 120 and not self.flags_notifications.get(f"zone_2min_{palier_suivant}") \
+                        and self._reduction_utile():
                     self.flags_notifications[f"zone_2min_{palier_suivant}"] = True
                     self.zone.couleur = "ORANGE"
                     self._notifier_tous("La zone va rétrécir dans 2 minutes (voir le cercle en pointillés).")
@@ -1310,11 +1416,16 @@ class PartieManhunt:
         if self._est_observateur(j.id_joueur):
             raise ValueError("L'organisateur observateur ne joue pas.")
         self.equipes_manuelles = True
-        if chasseur:
-            self.chasseurs_choisis.add(j.id_joueur)
-        else:
-            self.chasseurs_choisis.discard(j.id_joueur)
-        return f"{j.nom} : {'chasseur' if chasseur else 'fugitif'} (équipes manuelles actives)."
+        cibles = [j]
+        if self.duo_actif() and j.partenaire in self.joueurs:
+            cibles.append(self.joueurs[j.partenaire])   # un duo reste toujours dans le même camp
+        for c in cibles:
+            if chasseur:
+                self.chasseurs_choisis.add(c.id_joueur)
+            else:
+                self.chasseurs_choisis.discard(c.id_joueur)
+        noms = " + ".join(c.nom for c in cibles)
+        return f"{noms} : {'chasseur' if chasseur else 'fugitif'} (équipes manuelles actives)."
 
     def tirage_au_sort(self, id_demandeur: str) -> str:
         self._exiger_organisateur(id_demandeur)
@@ -1347,6 +1458,7 @@ class PartieManhunt:
             self.exclus.add(j.id_joueur)
             self.chasseurs_choisis.discard(j.id_joueur)
             del self.joueurs[j.id_joueur]
+            self._nettoyer_duos()
             self._journal(f"{j.nom} a été exclu du salon.")
             return f"{j.nom} exclu du salon.", j.id_joueur
         return self.admin_eliminer(id_demandeur, pid), None
@@ -1374,95 +1486,258 @@ class PartieManhunt:
         self._notifier_joueur(j, "Tu as été réintégré dans la partie.", critique=True)
         return f"{j.nom} réintégré."
 
-    # ------------------------------------------------------------------ réglages
-    def resume_reglages(self) -> dict:
-        c = self.config
-        return {
-            "avance_min": round(c.duree_avance_sec / 60, 1),
-            "chasse_min": round(c.duree_chasse_sec / 60, 1),
-            "revelation_min": round(c.intervalle_revelation_sec / 60, 1),
-            "rayon_revelation_m": int(c.rayon_incertitude_revelation_m),
-            "diametre_m": int(c.diametre_initial_m),
-            "admin_joue": c.admin_joue,
-            "evenements": c.evenements_actifs,
+    # ------------------------------------------------------------------ duos (salon)
+    def duo_actif(self) -> bool:
+        return self.config.mode_duo and len(self._participants()) >= MIN_JOUEURS_DUO
+
+    def _unites(self, parts: Dict[str, Joueur], duo: bool) -> List[List[str]]:
+        """Unités du tirage au sort : les duos (2 ids) et les joueurs seuls (1 id)."""
+        if not duo:
+            return [[jid] for jid in parts]
+        vus: set = set()
+        unites: List[List[str]] = []
+        for jid, j in parts.items():
+            if jid in vus:
+                continue
+            if j.partenaire and j.partenaire in parts and parts[j.partenaire].partenaire == jid:
+                unites.append([jid, j.partenaire])
+                vus.update((jid, j.partenaire))
+            else:
+                unites.append([jid])
+                vus.add(jid)
+        return unites
+
+    def _nettoyer_duos(self):
+        """Cohérence : un duo doit être réciproque, et une invitation ne vise que des joueurs libres présents."""
+        for jid, j in self.joueurs.items():
+            if j.partenaire and (j.partenaire not in self.joueurs or self.joueurs[j.partenaire].partenaire != jid):
+                j.partenaire = None
+        self.invitations_duo = {
+            a: b for a, b in self.invitations_duo.items()
+            if a in self.joueurs and b in self.joueurs
+            and self.joueurs[a].partenaire is None and self.joueurs[b].partenaire is None
         }
 
+    def _exiger_duo_possible(self, id_joueur: str):
+        if self.phase != PhaseJeu.PREPARATION:
+            raise RuntimeError("Les duos se choisissent dans le salon, avant le lancement.")
+        if not self.config.mode_duo:
+            raise RuntimeError("Le jeu en duo est désactivé pour cette partie.")
+        if not self.duo_actif():
+            raise RuntimeError(f"Les duos se débloquent à partir de {MIN_JOUEURS_DUO} joueurs.")
+        if self._est_observateur(id_joueur):
+            raise ValueError("L'organisateur observateur ne joue pas.")
+
+    def _former_duo(self, a: str, b: str):
+        ja, jb = self.joueurs[a], self.joueurs[b]
+        ja.partenaire, jb.partenaire = b, a
+        self.invitations_duo = {i: c for i, c in self.invitations_duo.items() if i not in (a, b) and c not in (a, b)}
+        self._journal(f"Duo formé : {ja.nom} + {jb.nom}.")
+        self._notifier_joueur(ja, f"Duo formé avec {jb.nom} !")
+        self._notifier_joueur(jb, f"Duo formé avec {ja.nom} !")
+
+    def _casser_duo(self, jid: str):
+        j = self.joueurs[jid]
+        autre = self.joueurs.get(j.partenaire) if j.partenaire else None
+        j.partenaire = None
+        if autre is not None:
+            autre.partenaire = None
+            self._journal(f"Le duo {j.nom} + {autre.nom} est défait.")
+            self._notifier_joueur(autre, f"{j.nom} a quitté votre duo.")
+
+    def inviter_duo(self, id_joueur: str, pid: str) -> str:
+        self._exiger_duo_possible(id_joueur)
+        moi = self.joueurs[id_joueur]
+        cible = self._joueur_par_pid(pid)
+        if cible.id_joueur == id_joueur:
+            raise ValueError("Tu ne peux pas faire duo avec toi-même.")
+        if self._est_observateur(cible.id_joueur):
+            raise ValueError("L'organisateur observateur ne joue pas.")
+        if moi.partenaire:
+            raise ValueError("Tu as déjà un duo. Quitte-le d'abord.")
+        if cible.partenaire:
+            raise ValueError(f"{cible.nom} a déjà un duo.")
+        if self.invitations_duo.get(cible.id_joueur) == id_joueur:   # invitations croisées : duo immédiat
+            self._former_duo(id_joueur, cible.id_joueur)
+            return f"Duo formé avec {cible.nom} !"
+        self.invitations_duo[id_joueur] = cible.id_joueur            # une seule invitation à la fois
+        self._notifier_joueur(cible, f"{moi.nom} te propose de faire duo. Réponds dans le salon.")
+        return f"Invitation envoyée à {cible.nom}."
+
+    def repondre_duo(self, id_joueur: str, pid: str, accepte: bool) -> str:
+        self._exiger_duo_possible(id_joueur)
+        moi = self.joueurs[id_joueur]
+        inviteur = self._joueur_par_pid(pid)
+        if self.invitations_duo.get(inviteur.id_joueur) != id_joueur:
+            raise ValueError("Cette invitation n'existe plus.")
+        if not accepte:
+            del self.invitations_duo[inviteur.id_joueur]
+            self._notifier_joueur(inviteur, f"{moi.nom} a refusé ton invitation.")
+            return "Invitation refusée."
+        if moi.partenaire:
+            raise ValueError("Tu as déjà un duo.")
+        if inviteur.partenaire:
+            raise ValueError(f"{inviteur.nom} a déjà un duo.")
+        self._former_duo(inviteur.id_joueur, id_joueur)
+        return f"Duo formé avec {inviteur.nom} !"
+
+    def annuler_invitation_duo(self, id_joueur: str) -> str:
+        if self.phase != PhaseJeu.PREPARATION:
+            raise RuntimeError("Le salon est fermé.")
+        if self.invitations_duo.pop(id_joueur, None) is None:
+            raise ValueError("Aucune invitation en cours.")
+        return "Invitation annulée."
+
+    def quitter_duo(self, id_joueur: str) -> str:
+        if self.phase != PhaseJeu.PREPARATION:
+            raise RuntimeError("Les duos ne se défont que dans le salon.")
+        j = self.joueurs.get(id_joueur)
+        if not j or not j.partenaire:
+            raise ValueError("Tu n'as pas de duo.")
+        self._casser_duo(id_joueur)
+        return "Tu as quitté ton duo."
+
+    def completer_duos(self, id_demandeur: str) -> str:
+        """Organisateur : forme au hasard les duos avec les joueurs encore seuls (1 reste seul si le nombre est impair)."""
+        self._exiger_organisateur(id_demandeur)
+        if self.phase != PhaseJeu.PREPARATION:
+            raise RuntimeError("Le salon est fermé.")
+        if not self.config.mode_duo:
+            raise RuntimeError("Le jeu en duo est désactivé pour cette partie.")
+        if not self.duo_actif():
+            raise RuntimeError(f"Les duos se débloquent à partir de {MIN_JOUEURS_DUO} joueurs.")
+        libres = [jid for jid, j in self._participants().items() if j.partenaire is None]
+        random.shuffle(libres)
+        n = 0
+        for i in range(0, len(libres) - 1, 2):
+            self._former_duo(libres[i], libres[i + 1])
+            n += 1
+        if n == 0:
+            return "Aucun duo à former."
+        reste = " (1 joueur reste seul)" if len(libres) % 2 else ""
+        return f"{n} duo(s) formé(s) au hasard{reste}."
+
+    def admin_defaire_duo(self, id_demandeur: str, pid: str) -> str:
+        self._exiger_organisateur(id_demandeur)
+        if self.phase != PhaseJeu.PREPARATION:
+            raise RuntimeError("Les duos ne se défont que dans le salon.")
+        j = self._joueur_par_pid(pid)
+        if not j.partenaire:
+            raise ValueError(f"{j.nom} n'a pas de duo.")
+        self._casser_duo(j.id_joueur)
+        return f"Duo de {j.nom} défait."
+
+    def _vue_duo(self, id_joueur: str) -> Optional[dict]:
+        """Ce que ce joueur voit des duos dans le salon (jamais d'identifiant secret : seulement des pid publics)."""
+        if self.phase != PhaseJeu.PREPARATION:
+            return None
+        moi = self.joueurs[id_joueur]
+
+        def ref(jid):
+            j = self.joueurs.get(jid)
+            return {"pid": j.id_public, "nom": j.nom} if j else None
+
+        parts = self._participants()
+        return {
+            "mode": self.config.mode_duo, "actif": self.duo_actif(), "min": MIN_JOUEURS_DUO, "nb": len(parts),
+            "partenaire": ref(moi.partenaire) if moi.partenaire else None,
+            "envoyee": ref(self.invitations_duo.get(id_joueur)) if id_joueur in self.invitations_duo else None,
+            "recues": [ref(a) for a, b in self.invitations_duo.items() if b == id_joueur and a in self.joueurs],
+            "seuls": sum(1 for j in parts.values() if j.partenaire is None),
+        }
+
+    # ------------------------------------------------------------------ réglages
+    def resume_reglages(self, publics_seulement: bool = False) -> dict:
+        res = {r.cle: _afficher(r, getattr(self.config, r.attr)) for r in REGLAGES}
+        if publics_seulement:
+            return {k: res[k] for k in REGLAGES_PUBLICS}
+        return res
+
+    def schema_reglages(self, id_demandeur: str) -> dict:
+        self._exiger_organisateur(id_demandeur)
+        return SCHEMA_REGLAGES
+
     @staticmethod
-    def _nombre(valeurs: dict, cle: str, lo: float, hi: float) -> float:
-        try:
-            v = float(valeurs[cle])
-        except (TypeError, ValueError):
-            raise ValueError(f"Valeur invalide pour « {cle} ».")
-        if not math.isfinite(v) or not (lo <= v <= hi):
-            raise ValueError(f"« {cle} » doit être entre {lo:g} et {hi:g}.")
+    def _valider_reglage(r: Reglage, brut):
+        """Vérifie une valeur reçue du client (jamais confiance) et la renvoie propre."""
+        invalide = ValueError(f"Valeur invalide pour « {r.libelle} ».")
+        if r.type == "bool":
+            if not isinstance(brut, bool):
+                raise invalide
+            return brut
+        if r.type == "choix":
+            if not isinstance(brut, str) or brut not in [c[0] for c in r.choix]:
+                raise invalide
+            return brut
+        if isinstance(brut, bool) or not isinstance(brut, (int, float)):
+            raise invalide
+        v = float(brut)
+        if not math.isfinite(v) or not (r.lo <= v <= r.hi):
+            raise ValueError(f"« {r.libelle} » doit être entre {r.lo:g} et {r.hi:g}.")
+        if r.entier and v != int(v):
+            raise ValueError(f"« {r.libelle} » doit être un nombre entier.")
         return v
 
     def appliquer_reglages(self, id_demandeur: str, valeurs: dict) -> str:
         self._exiger_organisateur(id_demandeur)
         if not isinstance(valeurs, dict):
             raise ValueError("Réglages invalides.")
-        cfg = self.config
-        actuel = self.resume_reglages()
-        connus = set(actuel)
-        inconnus = set(valeurs) - connus
+        inconnus = set(valeurs) - set(REGLAGES_PAR_CLE)
         if inconnus:
             raise ValueError("Réglage inconnu : " + ", ".join(sorted(map(str, inconnus))))
         if self.phase == PhaseJeu.FIN:
             raise RuntimeError("La partie est terminée.")
 
+        cfg = self.config
+        actuel = self.resume_reglages()
         lobby = self.phase == PhaseJeu.PREPARATION
-        nouveau: Dict[str, object] = {}
-        if "revelation_min" in valeurs:
-            nouveau["revelation_min"] = self._nombre(valeurs, "revelation_min", 1, 15)
-        if "evenements" in valeurs:
-            nouveau["evenements"] = bool(valeurs["evenements"])
-        if "rayon_revelation_m" in valeurs:
-            nouveau["rayon_revelation_m"] = self._nombre(valeurs, "rayon_revelation_m", 30, 200)
-        if "chasse_min" in valeurs:
-            v = self._nombre(valeurs, "chasse_min", 10, 180)
-            if lobby or v != actuel["chasse_min"]:
-                if not lobby and v < cfg.duree_chasse_sec / 60:
-                    raise ValueError("En cours de partie, tu peux seulement prolonger la chasse.")
-                nouveau["chasse_min"] = v
-        for cle, lo, hi in (("avance_min", 1, 30), ("diametre_m", 200, 3000)):
-            if cle in valeurs:
-                v = self._nombre(valeurs, cle, lo, hi)
-                if lobby:
-                    nouveau[cle] = v
-                elif v != actuel[cle]:
-                    raise ValueError(f"« {cle} » ne se règle que dans le salon.")
-        if "admin_joue" in valeurs:
-            v = bool(valeurs["admin_joue"])
-            if lobby:
-                nouveau["admin_joue"] = v
-            elif v != actuel["admin_joue"]:
-                raise ValueError("« admin_joue » ne se règle que dans le salon.")
 
-        # tout est validé : on applique
-        if "avance_min" in nouveau:
-            cfg.duree_avance_sec = float(nouveau["avance_min"]) * 60
-        if "chasse_min" in nouveau:
-            cfg.duree_chasse_sec = float(nouveau["chasse_min"]) * 60
-            if lobby:  # les réductions restent à 1/4, 2/4, 3/4 de la chasse (15/30/45 min pour 60 min)
-                cfg.intervalle_reduction_sec = cfg.duree_chasse_sec / (cfg.nb_reductions + 1)
-        if "diametre_m" in nouveau:
-            cfg.diametre_initial_m = float(nouveau["diametre_m"])
+        # 1) on valide TOUT avant de toucher à quoi que ce soit
+        changements: Dict[str, object] = {}
+        for cle, brut in valeurs.items():
+            r = REGLAGES_PAR_CLE[cle]
+            v = self._valider_reglage(r, brut)
+            courant = actuel[cle]
+            identique = abs(v - courant) < 1e-9 if r.type == "nombre" else v == courant
+            if identique:
+                continue
+            if not lobby:
+                if r.quand == "salon":
+                    raise ValueError(f"« {r.libelle} » ne se règle que dans le salon, avant le lancement.")
+                if r.quand == "prolonger" and v < courant:
+                    raise ValueError(f"« {r.libelle} » : en cours de partie, tu peux seulement l'augmenter.")
+            changements[cle] = v
+        if not changements:
+            return "Aucun changement."
+
+        dep = changements.get("diametre_m", actuel["diametre_m"])
+        mini = changements.get("diametre_final_m", actuel["diametre_final_m"])
+        if mini > dep:
+            raise ValueError("Le diamètre minimal ne peut pas dépasser le diamètre de départ.")
+        max_j = changements.get("max_joueurs")
+        if max_j is not None and max_j < len(self.joueurs):
+            raise ValueError(f"Il y a déjà {len(self.joueurs)} joueurs dans le salon.")
+
+        # 2) tout est valide : on applique
+        for cle, v in changements.items():
+            r = REGLAGES_PAR_CLE[cle]
+            setattr(cfg, r.attr, _vers_config(r, v))
+
+        if lobby and ("chasse_min" in changements or "nb_reductions" in changements):
+            # les réductions démarrent à intervalles réguliers (1/4, 2/4, 3/4 de la chasse pour 3 réductions)
+            cfg.intervalle_reduction_sec = cfg.duree_chasse_sec / (cfg.nb_reductions + 1)
+        if "diametre_m" in changements:
             self.zone.diametre = cfg.diametre_initial_m
-        if "admin_joue" in nouveau:
-            cfg.admin_joue = bool(nouveau["admin_joue"])
-        if "rayon_revelation_m" in nouveau:
-            cfg.rayon_incertitude_revelation_m = float(nouveau["rayon_revelation_m"])
-        if "evenements" in nouveau:
-            cfg.evenements_actifs = bool(nouveau["evenements"])
-            if not cfg.evenements_actifs:
-                self.prochain_evenement_sec = None
-        if "revelation_min" in nouveau:
-            cfg.intervalle_revelation_sec = float(nouveau["revelation_min"]) * 60
-            if self.debut_chasse_ts is not None and self.phase in (PhaseJeu.CHASSE, PhaseJeu.EN_PAUSE):
-                ecoule = self._temps_ecoule(self.debut_chasse_ts, self._now())
-                self.revelations_effectuees = int(ecoule // cfg.intervalle_revelation_sec)
-        self._journal("Réglages modifiés par l'organisateur.")
-        return "Réglages enregistrés."
+        if "evenements" in changements and not cfg.evenements_actifs:
+            self.prochain_evenement_sec = None
+        if "revelation_min" in changements and self.debut_chasse_ts is not None \
+                and self.phase in (PhaseJeu.CHASSE, PhaseJeu.EN_PAUSE):
+            ecoule = self._temps_ecoule(self.debut_chasse_ts, self._now())
+            self.revelations_effectuees = int(ecoule // cfg.intervalle_revelation_sec)
+
+        noms = ", ".join(REGLAGES_PAR_CLE[c].libelle for c in changements)
+        self._journal(f"Réglages modifiés ({len(changements)}) : {noms}"[:240])
+        return f"Réglages enregistrés ({len(changements)} modifié(s))."
 
     # ------------------------------------------------------------------ stats de fin
     def _calculer_stats_fin(self):
@@ -1504,6 +1779,9 @@ class PartieManhunt:
             }
             if voir_tout and j.role is not None:
                 ligne["role"] = "corrompu" if j.corrompu else j.role.value
+            part = self.joueurs.get(j.partenaire) if j.partenaire else None
+            if part is not None:
+                ligne["duo"] = part.nom
             if lobby:
                 ligne["chasseur_choisi"] = jid in self.chasseurs_choisis
             roster.append(ligne)
@@ -1549,13 +1827,15 @@ class PartieManhunt:
     def _c(c: Coordonnees) -> dict:
         return {"lat": c.lat, "lon": c.lon}
 
-    def roster_salon(self) -> List[dict]:
-        """Ce que tout le monde voit dans le salon : pseudo, connecté, GPS, prêt. Rien d'autre."""
+    def roster_salon(self, id_viewer: Optional[str] = None) -> List[dict]:
+        """Ce que tout le monde voit dans le salon : pseudo, connecté, GPS, prêt, duo. Rien de secret (pid = identifiant public)."""
         now = self._now()
         return [
             {
-                "nom": j.nom, "connecte": j.connecte, "gps": self.etat_gps(j, now), "pret": j.pret,
+                "pid": j.id_public, "nom": j.nom, "connecte": j.connecte, "gps": self.etat_gps(j, now), "pret": j.pret,
                 "organisateur": jid == self.organisateur_id, "observateur": self._est_observateur(jid),
+                "duo_avec": self.joueurs[j.partenaire].id_public if j.partenaire in self.joueurs else None,
+                "moi": jid == id_viewer,
             }
             for jid, j in self.joueurs.items()
         ]
@@ -1613,19 +1893,16 @@ class PartieManhunt:
                 if c.corrompu and c.est_actif and c.position_reelle and c.id_joueur != id_joueur
             ]
 
-        capture_en_attente = None
-        if joueur.role == Role.FUGITIF and not joueur.corrompu:
-            for d in self.demandes_capture.values():
-                age = now - d.timestamp_creation
-                if d.id_fugitif == id_joueur and not d.validee_fugitif and not d.refusee \
-                        and age <= cfg.expiration_demande_capture_sec:
-                    chasseur = self.joueurs.get(d.id_chasseur)
-                    capture_en_attente = {
-                        "id_demande": d.id_demande,
-                        "nom_chasseur": chasseur.nom if chasseur else "Un chasseur",
-                        "expire_sec": max(0, int(cfg.expiration_demande_capture_sec - age)),
-                    }
-                    break
+        # Chasseur : « contact en cours » (compte à rebours avant capture d'un fugitif tout proche)
+        capture_en_cours = None
+        if joueur.role == Role.CHASSEUR and joueur.est_actif and joueur.position_reelle is not None and self._contacts:
+            restes = [
+                max(0.0, cfg.capture_contact_sec - acc) for fid, acc in self._contacts.items()
+                if fid in self.joueurs and self.joueurs[fid].position_reelle is not None
+                and joueur.position_reelle.distance_metres(self.joueurs[fid].position_reelle) <= cfg.distance_max_capture_m
+            ]
+            if restes:
+                capture_en_cours = {"reste_sec": int(math.ceil(min(restes)))}
 
         prochaine_zone = None
         if self.zone.couleur == "ORANGE" and self.zone.prochain_centre and self.zone.prochain_diametre:
@@ -1691,7 +1968,9 @@ class PartieManhunt:
                 "mon_statut": joueur.statut.value,
                 "nombre_fugitifs_libres": fugitifs_libres,
                 "trahison_attente_sec": trahison_attente,
-                "capture_en_attente": capture_en_attente,
+                "capture_en_cours": capture_en_cours,
+                "capture_m": round(cfg.distance_max_capture_m, 1),
+                "capture_contact_s": round(cfg.capture_contact_sec, 1),
                 "avertissement_restant_sec": avert_restant,
                 "distance_bord_zone_m": distance_bord,
                 "gps": {
@@ -1703,8 +1982,11 @@ class PartieManhunt:
                 "stats_fin": self.stats_fin if self.phase == PhaseJeu.FIN else None,
                 "observateur": self._est_observateur(id_joueur),
                 "pret": joueur.pret,
+                "duo": self._vue_duo(id_joueur),
+                "duo_nom": (self.joueurs[joueur.partenaire].nom
+                            if self.phase != PhaseJeu.PREPARATION and joueur.partenaire in self.joueurs else None),
             },
-            "reglages": self.resume_reglages(),
-            "salon": self.roster_salon() if self.phase == PhaseJeu.PREPARATION else None,
+            "reglages": self.resume_reglages(publics_seulement=True),
+            "salon": self.roster_salon(id_joueur) if self.phase == PhaseJeu.PREPARATION else None,
             "nb_joueurs": len(self.joueurs),
         }
