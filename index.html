@@ -176,6 +176,9 @@
     #prog-fill.complet { background: var(--green); }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
     .chip { padding: 5px 11px; border-radius: 999px; background: var(--fill); font-size: 12px; font-weight: 600; color: var(--text2); }
+.attente { margin: 4px 0 12px; padding: 12px 14px; border-radius: 18px; background: var(--fill); font-size: 13.5px; font-weight: 600; color: var(--text2); line-height: 1.3; }
+    .attente:empty { display: none; }
+    .attente.go { background: var(--green); color: #fff; font-size: 17px; font-weight: 800; text-align: center; animation: pop .45s cubic-bezier(.3,1.6,.5,1); }
     .sec-titre { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--text2); margin: 18px 4px 8px; }
     .cartes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .carte { position: relative; background: var(--card); border-radius: 24px; padding: 16px 10px 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; min-width: 0; box-shadow: 0 1px 2px rgba(0,0,0,.06); transition: transform .15s ease, opacity .2s; }
@@ -282,7 +285,9 @@
         <h4>Corrompu</h4>
         <p>Il joue encore fugitif pour les autres, mais aide les chasseurs : « Trahir » signale ceux qui sont proches de lui (toutes les 5 min).</p>
         <h4>Sécurité</h4>
-        <p>Le bouton SOS prévient tout le monde avec ta position. Joue prudemment : routes, voitures et propriétés privées ne font pas partie du jeu.</p>
+        <p>En cas de problème, appelez-vous directement. Joue prudemment : routes, voitures et propriétés privées ne font pas partie du jeu.</p>
+        <h4>Carte</h4>
+        <p>Touche l'indicateur GPS (en bas à gauche) pour recentrer la carte sur toi.</p>
       </div>
       <div class="stack">
         <button class="btn-center" id="btn-theme" onclick="basculerTheme()">🌙 Thème : Auto</button>
@@ -352,6 +357,7 @@
         <div class="prog-txt"><span>Joueurs prêts</span><b id="prog-n">0/0</b></div>
         <div class="prog-bar"><div id="prog-fill"></div></div>
       </div>
+      <div id="salon-attente" class="attente"></div>
       <div class="chips" id="salon-reglages"></div>
       <div id="duo-invitations"></div>
       <div id="salon-duos"></div>
@@ -366,19 +372,16 @@
       <span class="chev" id="chev">▾</span>
     </div>
     <div class="status-row">
-      <span id="gps-badge"><span class="dot" id="gps-dot"></span><span id="gps-texte">GPS…</span></span>
+      <span id="gps-badge" onclick="recentrer()" style="cursor:pointer;" title="Recentrer la carte sur moi"><span class="dot" id="gps-dot"></span><span id="gps-texte">GPS…</span></span>
       <span id="fugitifs">Fugitifs libres : 0</span>
     </div>
-    <div class="actions-row">
-      <button class="btn-center" onclick="recentrer()">Ma position</button>
+    <div class="actions-row" id="row-actions">
       <button id="btn-trahir" class="btn-trahir" style="display:none;" onclick="envoyerAction({action: 'trahir'})">Trahir</button>
-      <button class="btn-sos" onclick="demanderSOS()">SOS</button>
     </div>
     <div class="actions-row">
       <button id="btn-pret" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'pret'})">Je suis prêt</button>
     </div>
     <div class="actions-row" id="row-admin">
-      <button id="btn-lancer" class="btn-start" style="display:none;" onclick="lancerPartie()">Lancer</button>
       <button id="btn-pause" class="btn-reset" style="display:none;" onclick="envoyerAction({action: 'pause'})">Pause</button>
       <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirDashboard()">Tableau de bord</button>
       <button id="btn-abandon" class="btn-center" style="display:none;" onclick="abandonner()">Abandon</button>
@@ -485,9 +488,7 @@
     }
     function recentrer() { if (carteOK && dernierePos) map.setView([dernierePos.lat, dernierePos.lon], 16); }
     function reinitialiserPartie() { if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) envoyerAction({ action: "reset" }); }
-    function demanderSOS() { if (confirm("Envoyer un SOS à tous les joueurs ?")) envoyerAction({ action: "sos" }); }
     function abandonner() { if (confirm("Abandonner la partie ?")) envoyerAction({ action: "abandon" }); }
-    function lancerPartie() { if (confirm("Lancer la partie ? Plus personne ne pourra rejoindre.")) envoyerAction({ action: "lancer" }); }
     function activerInterfaceAdmin(codePartie) {
       $("btn-reset").style.display = "block";
       $("btn-joueurs").style.display = "block";
@@ -837,7 +838,6 @@
     function statutTexte(j) {
       if (j.observateur) return "Observe";
       if (!j.connecte) return "Hors ligne";
-      if (j.organisateur) return "Organisateur";
       return j.pret ? "Prêt ✓" : "Pas prêt";
     }
     function bouton(texte, cls, action) { const b = el("button", cls, texte); b.onclick = (e) => { e.stopPropagation(); envoyerAction(action); }; return b; }
@@ -845,7 +845,7 @@
       const c = el("div", "carte" + (j.pret ? " pret" : "") + (j.connecte ? "" : " hors") + (j.moi ? " moi" : ""));
       if (!pidsVus.has(j.pid)) c.classList.add("nouveau");
       if (j.pret && !pretsVus.has(j.pid)) c.classList.add("pop");
-      c.append(avatar(j), el("div", "nom", j.nom + (j.moi ? " (toi)" : "")), el("div", "statut", statutTexte(j)));
+      c.append(avatar(j), el("div", "nom", j.nom + (j.organisateur ? " ★" : "") + (j.moi ? " (toi)" : "")), el("div", "statut", statutTexte(j)));
       if (j.moi && !j.observateur) { c.classList.add("cliquable"); c.onclick = () => envoyerAction({ action: "pret" }); }
       if (peutDuo && !j.moi && !j.observateur) {
         if (duo.recues.some((r) => r.pid === j.pid)) c.appendChild(bouton("Accepter son duo", "mini ok", { action: "duo_repondre", pid: j.pid, accepte: true }));
@@ -867,12 +867,15 @@
     }
     function rendreSalon(data, bas) {
       const duo = bas.duo || { mode: false, actif: false, recues: [], envoyee: null, partenaire: null, seuls: 0, nb: 0, min: 4 };
+      const att = $("salon-attente");
+      if (bas.lancement_dans !== null && bas.lancement_dans !== undefined) { att.className = "attente go"; att.textContent = `Départ dans ${bas.lancement_dans} s… (touche « Prêt » pour annuler)`; }
+      else { att.className = "attente"; att.textContent = bas.attente_lancement ? `En attente — ${bas.attente_lancement}` : ""; }
       const sig = JSON.stringify([data.salon, bas.duo, data.reglages, bas.est_admin, bas.observateur, bas.code_partie]);
       if (sig === signatures.salon) return;
       signatures.salon = sig;
       const joueurs = data.salon, parPid = new Map(joueurs.map((j) => [j.pid, j]));
       const participants = joueurs.filter((j) => !j.observateur);
-      const requis = participants.filter((j) => !j.organisateur);
+      const requis = participants;   // l'organisateur doit aussi se mettre prêt (sauf s'il observe)
       const prets = requis.filter((j) => j.pret).length;
 
       $("salon-nb").textContent = `${joueurs.length} joueur${joueurs.length > 1 ? "s" : ""} dans le salon`;
@@ -929,7 +932,7 @@
 
       const monAide = duo.actif && !duo.partenaire ? "Choisis ton duo en touchant « Faire duo » sur un joueur, puis " : "";
       $("salon-aide").textContent = bas.est_admin
-        ? "Quand tout le monde est prêt ✓" + (duo.actif ? " et en duo" : "") + ", touche Lancer. Réglages, équipes et exclusions : Tableau de bord."
+        ? "La partie démarre toute seule quand tout le monde est prêt ✓" + (duo.actif ? " et en duo" : "") + " (toi aussi). Réglages, équipes et exclusions : Tableau de bord."
         : monAide + (monAide ? "touche « Je suis prêt »" : "Touche « Je suis prêt »") + " (ou ta carte) quand tu es bien placé. Garde l'appli ouverte et le GPS activé.";
       joueurs.forEach((j) => { pidsVus.add(j.pid); if (j.pret) pretsVus.add(j.pid); else pretsVus.delete(j.pid); });
     }
@@ -1013,7 +1016,6 @@
       // Organisateur
       if (bas.est_admin) {
         activerInterfaceAdmin(bas.code_partie);
-        $("btn-lancer").style.display = phase === "PREPARATION" ? "block" : "none";
         const btnPause = $("btn-pause");
         btnPause.style.display = enJeu || phase === "EN_PAUSE" ? "block" : "none";
         btnPause.innerText = phase === "EN_PAUSE" ? "Reprendre" : "Pause";
@@ -1021,7 +1023,7 @@
       } else if (adminActif) {
         // Cet appareil n'est plus l'organisateur (le PIN a été utilisé ailleurs) : on retire les commandes
         adminActif = false;
-        ["btn-lancer", "btn-pause", "btn-joueurs", "btn-reset", "btn-traces", "admin-banner"].forEach((id) => { $(id).style.display = "none"; });
+        ["btn-pause", "btn-joueurs", "btn-reset", "btn-traces", "admin-banner"].forEach((id) => { $(id).style.display = "none"; });
       }
 
       if (phase === "FIN" && !finAffichee) {
@@ -1042,6 +1044,7 @@
         ouvrirModal("fin-modal");
       }
 
+      document.querySelectorAll(".actions-row").forEach((r) => { r.style.display = [...r.children].some((c) => c.style.display !== "none") ? "flex" : "none"; });
       if (carteOK) majCarte(data.centre_carte);
     }
 
