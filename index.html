@@ -211,6 +211,22 @@
     .salon .hint { font-size: 12px; color: var(--text2); margin: 12px 4px 0; line-height: 1.35; }
     @keyframes monte { from { transform: translateY(14px); opacity: 0; } }
     @keyframes pop { 0% { transform: scale(.82); } 100% { transform: scale(1); } }
+    /* ---------- Confort téléphone ---------- */
+    html, body { overscroll-behavior: none; }
+    button { touch-action: manipulation; }
+    .champ input[type=number], .champ select { font-size: 16px; }   /* évite le zoom automatique d'iOS dans les champs */
+    .overlay .card { max-height: 88dvh; }
+    .card-haut { position: sticky; top: 0; z-index: 3; margin: -22px -18px 8px; padding: 18px 18px 6px; background: var(--glass); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+    .card-tete { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .card-tete h3 { margin: 0; }
+    .btn-fermer { flex: none; width: 34px; height: 34px; padding: 0; border-radius: 50%; background: var(--fill); color: var(--text2); font-size: 15px; }
+    .tabs { margin: 10px 0 0; }
+    .tabs button.actif { background: var(--blue); color: #fff; }
+    .role-row { cursor: pointer; }
+    .chev { flex: none; color: var(--text2); font-size: 14px; transition: transform .2s; }
+    #bottom-bar.compact #objectif { display: none; }
+    #bottom-bar.compact .chev { transform: rotate(-90deg); }
+    #bottom-bar.compact #role-chip { margin-right: auto; }
     .groupe-titre { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--text2); margin: 16px 0 2px; }
     .champ-bloc { border-top: .5px solid var(--sep); padding: 2px 0; }
     .champ-bloc .champ { padding: 6px 0 2px; }
@@ -277,11 +293,14 @@
 
   <div id="admin-modal" class="overlay">
     <div class="card glass" style="max-width:380px;">
-      <h3>Tableau de bord</h3>
-      <div class="tabs">
-        <button class="btn-center" onclick="onglet('joueurs')">Joueurs</button>
-        <button class="btn-center" onclick="onglet('reglages')">Réglages</button>
-        <button class="btn-center" onclick="onglet('journal')">Journal</button>
+      <div class="card-haut">
+        <div class="card-tete"><h3>Tableau de bord</h3><button class="btn-fermer" onclick="fermerModal('admin-modal')" aria-label="Fermer">✕</button></div>
+        <div class="tabs">
+          <button class="btn-center actif" data-t="joueurs" onclick="onglet('joueurs')">Joueurs</button>
+          <button class="btn-center" data-t="reglages" onclick="onglet('reglages')">Réglages</button>
+          <button class="btn-center" data-t="journal" onclick="onglet('journal')">Journal</button>
+          <button class="btn-center" data-t="partie" onclick="onglet('partie')">Partie</button>
+        </div>
       </div>
       <div class="aide" id="onglet-joueurs"></div>
       <div class="aide" id="onglet-reglages" style="display:none;">
@@ -296,7 +315,14 @@
         </div>
       </div>
       <div class="aide" id="onglet-journal" style="display:none;"></div>
-      <button class="btn-center" style="width:100%;margin-top:6px;" onclick="fermerModal('admin-modal')">Fermer</button>
+      <div class="aide" id="onglet-partie" style="display:none;">
+        <div class="groupe-titre" style="margin-top:2px;">Carte</div>
+        <button id="btn-traces" class="btn-center" style="display:none;width:100%;" onclick="basculerTraces()">Traces</button>
+        <p class="champ-aide">Les traces (déplacements de tous les joueurs) ne sont visibles qu'en mode observateur ou une fois la partie terminée.</p>
+        <div class="groupe-titre">Zone de danger</div>
+        <button id="btn-reset" class="btn-reset" style="display:none;width:100%;" onclick="reinitialiserPartie()">Réinitialiser la partie</button>
+        <p class="champ-aide">Arrête tout, renvoie tout le monde à l'écran de connexion et crée un nouveau salon.</p>
+      </div>
     </div>
   </div>
 
@@ -334,9 +360,10 @@
   </div>
 
   <div id="bottom-bar" class="glass">
-    <div class="role-row">
+    <div class="role-row" onclick="basculerCompact()">
       <span id="role-chip">-</span>
       <span id="objectif"></span>
+      <span class="chev" id="chev">▾</span>
     </div>
     <div class="status-row">
       <span id="gps-badge"><span class="dot" id="gps-dot"></span><span id="gps-texte">GPS…</span></span>
@@ -354,8 +381,6 @@
       <button id="btn-lancer" class="btn-start" style="display:none;" onclick="lancerPartie()">Lancer</button>
       <button id="btn-pause" class="btn-reset" style="display:none;" onclick="envoyerAction({action: 'pause'})">Pause</button>
       <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirDashboard()">Tableau de bord</button>
-      <button id="btn-traces" class="btn-center" style="display:none;" onclick="basculerTraces()">Traces</button>
-      <button id="btn-reset" class="btn-reset" style="display:none;" onclick="reinitialiserPartie()">Reset</button>
       <button id="btn-abandon" class="btn-center" style="display:none;" onclick="abandonner()">Abandon</button>
     </div>
   </div>
@@ -544,6 +569,10 @@
     }
 
     function traiterInfo(data) {
+      if (fermerApresReglages) {
+        if (data.erreur) fermerApresReglages = false;
+        else if (/^(Réglages enregistrés|Aucun changement)/.test(data.info || "")) { fermerApresReglages = false; fermerModal("admin-modal"); }
+      }
       if (data.rejoint === true) {
         rejoint = true;
         $("login-modal").style.display = "none";
@@ -596,7 +625,17 @@
     // ------------------------------------------------------------------
     // Tableau de bord organisateur
     // ------------------------------------------------------------------
-    function onglet(n) { ["joueurs", "reglages", "journal"].forEach((x) => { $("onglet-" + x).style.display = x === n ? "block" : "none"; }); }
+    function onglet(n) {
+      ["joueurs", "reglages", "journal", "partie"].forEach((x) => { $("onglet-" + x).style.display = x === n ? "block" : "none"; });
+      document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("actif", b.dataset.t === n));
+    }
+    function basculerCompact() {
+      const c = $("bottom-bar").classList.toggle("compact");
+      localStorage.setItem("manhunt_compact", c ? "1" : "0");
+    }
+    if (localStorage.getItem("manhunt_compact") === "1") $("bottom-bar").classList.add("compact");
+    // Toucher en dehors d'une fenêtre la ferme
+    document.querySelectorAll(".overlay").forEach((o) => o.addEventListener("click", (e) => { if (e.target === o) fermerModal(o.id); }));
     function mini(texte, action, danger, confirmation) {
       const b = document.createElement("button");
       b.className = "mini" + (danger ? " danger" : ""); b.textContent = texte;
@@ -604,7 +643,7 @@
       return b;
     }
     // --- Réglages : le formulaire se construit à partir de la liste envoyée par le serveur ---
-    let schemaReglages = null, champsReglages = {}, reglagesRemplis = false;
+    let schemaReglages = null, champsReglages = {}, reglagesRemplis = false, fermerApresReglages = false;
     function ouvrirDashboard() {
       reglagesRemplis = false;
       if (!schemaReglages) envoyerAction({ action: "schema" }); else remplirReglages();
@@ -693,8 +732,9 @@
         }
         if (v !== cur[cle]) valeurs[cle] = v;   // on n'envoie que ce qui a changé
       }
-      if (!Object.keys(valeurs).length) return afficherToast("Rien à enregistrer : aucun réglage modifié.");
-      envoyerAction({ action: "reglages", valeurs });
+      if (!Object.keys(valeurs).length) { fermerModal("admin-modal"); return afficherToast("Aucun réglage modifié."); }
+      fermerApresReglages = true;
+      if (!envoyerAction({ action: "reglages", valeurs })) { fermerApresReglages = false; afficherToast("Pas de connexion : réessaie dans un instant.", true); }
     }
     function rendreDashboard(a) {
       dernierAdmin = a;
@@ -763,6 +803,7 @@
 
     // Traces (historique des déplacements)
     function basculerTraces() {
+      fermerModal("admin-modal");
       if (traceCouches.length) { traceCouches.forEach((c) => map.removeLayer(c)); traceCouches = []; $("btn-traces").innerText = "Traces"; return; }
       envoyerAction({ action: "historique" });
     }
