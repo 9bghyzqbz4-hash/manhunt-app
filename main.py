@@ -426,16 +426,8 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                 elif action == "pause":
                     partie.basculer_pause(id_joueur)
 
-                elif action == "capture":
-                    await reponse_info(websocket, info=partie.capturer_plus_proche(id_joueur))
-
                 elif action == "trahir":
                     await reponse_info(websocket, info=partie.trahir(id_joueur))
-
-                elif action == "confirmer_capture":
-                    partie.confirmer_capture_fugitif(
-                        str(data.get("id_demande", ""))[:64], id_joueur, bool(data.get("accepte")),
-                    )
 
                 elif action == "reset":
                     if id_joueur == partie.organisateur_id:
@@ -452,6 +444,26 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
 
                 elif action == "pret":
                     partie.basculer_pret(id_joueur)
+
+                elif action in ("duo_inviter", "duo_repondre", "duo_annuler", "duo_quitter", "duo_completer", "duo_defaire"):
+                    pid = str(data.get("pid", ""))[:16]
+                    if action == "duo_inviter":
+                        msg = partie.inviter_duo(id_joueur, pid)
+                    elif action == "duo_repondre":
+                        msg = partie.repondre_duo(id_joueur, pid, bool(data.get("accepte")))
+                    elif action == "duo_annuler":
+                        msg = partie.annuler_invitation_duo(id_joueur)
+                    elif action == "duo_quitter":
+                        msg = partie.quitter_duo(id_joueur)
+                    elif action == "duo_completer":
+                        msg = partie.completer_duos(id_joueur)
+                    else:
+                        msg = partie.admin_defaire_duo(id_joueur, pid)
+                    await reponse_info(websocket, info=msg)
+
+                elif action == "schema":
+                    # Description des réglages (limites, aides...) : demandée une fois par le tableau de bord
+                    await websocket.send_text(json.dumps({"schema": partie.schema_reglages(id_joueur)}))
 
                 elif action in ("equipe", "tirage", "exclure", "eliminer", "reintegrer", "reglages", "historique"):
                     # Commandes d'organisateur : chaque méthode du moteur re-vérifie les droits côté serveur.
