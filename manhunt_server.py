@@ -79,7 +79,7 @@ class ConfigJeu:
     rayon_revelation_trahison_m: float = 50.0
     cooldown_trahison_sec: float = 300.0
 
-    cooldown_sos_sec: float = 30.0
+    delai_lancement_sec: float = 5.0        # compte à rebours quand tout le monde est prêt (annulé si quelqu'un se remet « pas prêt »)
 
     # --- Options d'organisation ---
     admin_joue: bool = True                 # False : l'organisateur observe sans jouer (tableau de bord complet)
@@ -111,6 +111,8 @@ REGLAGES: Tuple[Reglage, ...] = (
     # --- Durées ---
     Reglage("avance_min", "Durées", "Avance des fugitifs (min)", "duree_avance_sec", "salon", lo=1, hi=30, pas=0.5, facteur=60,
             aide="Temps pendant lequel les fugitifs partent avant les chasseurs."),
+    Reglage("delai_lancement_sec", "Durées", "Compte à rebours avant le départ (s)", "delai_lancement_sec", "salon", lo=0, hi=30, pas=1,
+            aide="La partie démarre toute seule quand tout le monde est prêt. 0 = départ immédiat."),
     Reglage("chasse_min", "Durées", "Durée de la chasse (min)", "duree_chasse_sec", "prolonger", lo=10, hi=180, pas=5, facteur=60,
             aide="En partie, tu peux seulement la prolonger. Les réductions de zone se calent sur cette durée au lancement."),
     # --- Zone ---
@@ -168,7 +170,6 @@ REGLAGES: Tuple[Reglage, ...] = (
             aide="Un joueur resté hors ligne aussi longtemps est éliminé."),
     Reglage("vitesse_max_plausible_ms", "GPS et sécurité", "Vitesse maximale plausible (m/s)", "vitesse_max_plausible_ms", "live", lo=5, hi=40, pas=1,
             aide="Au-delà, un saut de position est signalé comme suspect et ignoré (jamais de pénalité). 15 m/s = 54 km/h."),
-    Reglage("cooldown_sos_sec", "GPS et sécurité", "Délai entre deux SOS (s)", "cooldown_sos_sec", "live", lo=10, hi=300, pas=10),
 )
 REGLAGES_PAR_CLE: Dict[str, Reglage] = {r.cle: r for r in REGLAGES}
 # Ce que tous les joueurs voient du salon (le reste n'est visible que de l'organisateur)
@@ -383,7 +384,7 @@ def _mmss(sec: float) -> str:
 VERSION_SAUVEGARDE = 1
 _CLASSES = {c.__name__: c for c in (Coordonnees, Notification, RevelationGPS, DemandeCapture, Joueur, ZoneDeJeu, ConfigJeu)}
 _ENUMS = {c.__name__: c for c in (Role, StatutJoueur, PhaseJeu)}
-_NON_SAUVEGARDES = {"_log", "_horloge", "_rng", "_contacts"}
+_NON_SAUVEGARDES = {"_log", "_horloge", "_rng", "_contacts", "lancement_auto_ts", "blocage_lancement"}
 
 
 def _enc(o):
@@ -486,6 +487,8 @@ class PartieManhunt:
         self.prochain_evenement_sec: Optional[float] = None
         self.chasseurs_reperes: List[dict] = []
         self.nb_evenements: int = 0
+        self.lancement_auto_ts: Optional[float] = None   # heure du départ automatique (compte à rebours en cours)
+        self.blocage_lancement: Optional[str] = None     # pourquoi la partie ne démarre pas encore
         self.invitations_duo: Dict[str, str] = {}   # inviteur -> invité (invitations de duo en attente)
 
     # ------------------------------------------------------------------ utilitaires
@@ -694,26 +697,6 @@ class PartieManhunt:
             self._verifier_conditions_victoire()
 
     # ------------------------------------------------------------------ sécurité / pause
-    def declencher_sos(self, id_joueur: str, message: str = "Aide demandée"):
-        joueur = self.joueurs.get(id_joueur)
-        if not joueur:
-            return
-        now = self._now()
-        if now - joueur.derniere_sos_ts < self.config.cooldown_sos_sec:
-            raise RuntimeError("SOS déjà envoyé à l'instant.")
-        joueur.derniere_sos_ts = now
-        message = nettoyer_texte(message, 100) or "Urgence"
-        self.alertes_securite.append({
-            "id_alerte": str(uuid.uuid4()), "id_joueur": joueur.id_joueur, "nom": joueur.nom,
-            "position": joueur.position_reelle, "timestamp": now, "message": message,
-        })
-        pos = ""
-        if joueur.position_reelle:
-            pos = f" (position : {joueur.position_reelle.lat:.5f}, {joueur.position_reelle.lon:.5f})"
-        # Volontairement visible de tous : c'est une alerte de sécurité réelle.
-        self._journal(f"SOS de {joueur.nom} : {message}")
-        self._notifier_tous(f"SOS déclenché par {joueur.nom} : {message}{pos}", critique=True)
-
     def basculer_pause(self, id_demandeur: str):
         if self.config.droit_pause == "organisateur_uniquement" and id_demandeur != self.organisateur_id:
             raise PermissionError("Seul l'organisateur peut mettre la partie en pause.")
@@ -747,12 +730,8 @@ class PartieManhunt:
         self._terminer_partie(vainqueur="Aucun (Arrêt d'urgence)", motif=motif)
 
     # ------------------------------------------------------------------ lancement & GPS
-    def lancer_partie(self, id_demandeur: str):
-        if id_demandeur != self.organisateur_id:
-            raise PermissionError("Seul l'organisateur peut lancer la partie.")
-        if self.phase != PhaseJeu.PREPARATION:
-            raise RuntimeError("La partie est déjà lancée.")
-
+    def _valider_lancement(self):
+        """Toutes les conditions pour démarrer. Lève RuntimeError avec la raison si ce n'est pas encore possible."""
         # Un joueur hors ligne n'est JAMAIS retiré en silence (coupure réseau, écran verrouillé...) :
         # l'organisateur doit attendre son retour ou l'exclure lui-même depuis le tableau de bord.
         hors_ligne = [j.nom for jid, j in self._participants().items() if not j.connecte and jid != self.organisateur_id]
@@ -801,6 +780,52 @@ class PartieManhunt:
                 "Joueurs trop éloignés du point de départ (la zone fait "
                 f"{int(self.zone.diametre)} m) : " + ", ".join(trop_loin)
             )
+        return presents, centre_joueurs, a_retirer
+
+    def _raison_blocage_lancement(self) -> Optional[str]:
+        org = self.joueurs.get(self.organisateur_id) if self.organisateur_id else None
+        if org is None:
+            return "Le salon est vide."
+        if not org.connecte:
+            return "L'organisateur est hors ligne."
+        try:
+            self._valider_lancement()
+        except RuntimeError as e:
+            return str(e)
+        if not self._est_observateur(self.organisateur_id) and not org.pret:
+            return f"Pas encore prêts : {org.nom}"
+        return None
+
+    def _annuler_decompte(self):
+        self.lancement_auto_ts = None
+
+    def _maj_lancement_auto(self, now: float):
+        """Départ automatique : dès que tout le monde est prêt (et que GPS, duos, connexions sont bons), compte à rebours puis lancement."""
+        raison = self._raison_blocage_lancement()
+        self.blocage_lancement = raison
+        if raison is not None:
+            self.lancement_auto_ts = None
+            return
+        delai = self.config.delai_lancement_sec
+        if self.lancement_auto_ts is None:
+            self.lancement_auto_ts = now + delai
+            if delai > 0:
+                self._notifier_tous(f"Tout le monde est prêt : départ dans {int(delai)} s. Touche « Prêt » pour annuler.")
+        if now >= self.lancement_auto_ts:
+            self.lancement_auto_ts = None
+            try:
+                self.lancer_partie(self.organisateur_id)
+            except (RuntimeError, ValueError) as e:
+                self.blocage_lancement = str(e)
+
+    def lancer_partie(self, id_demandeur: str):
+        if id_demandeur != self.organisateur_id:
+            raise PermissionError("Seul l'organisateur peut lancer la partie.")
+        if self.phase != PhaseJeu.PREPARATION:
+            raise RuntimeError("La partie est déjà lancée.")
+
+        presents, centre_joueurs, a_retirer = self._valider_lancement()
+        now = self._now()
 
         choisis = [jid for jid in self.chasseurs_choisis if jid in presents]
         for jid in a_retirer:
@@ -1200,7 +1225,10 @@ class PartieManhunt:
             dt = min(5.0, max(0.0, now - self._dernier_tick_ts))
         self._dernier_tick_ts = now
 
-        if self.phase in (PhaseJeu.PREPARATION, PhaseJeu.EN_PAUSE, PhaseJeu.FIN):
+        if self.phase == PhaseJeu.PREPARATION:
+            self._maj_lancement_auto(now)
+            return
+        if self.phase in (PhaseJeu.EN_PAUSE, PhaseJeu.FIN):
             return
 
         for j in list(self.joueurs.values()):
@@ -1416,6 +1444,7 @@ class PartieManhunt:
         if self._est_observateur(j.id_joueur):
             raise ValueError("L'organisateur observateur ne joue pas.")
         self.equipes_manuelles = True
+        self._annuler_decompte()
         cibles = [j]
         if self.duo_actif() and j.partenaire in self.joueurs:
             cibles.append(self.joueurs[j.partenaire])   # un duo reste toujours dans le même camp
@@ -1432,6 +1461,7 @@ class PartieManhunt:
         if self.phase != PhaseJeu.PREPARATION:
             raise RuntimeError("Les équipes ne se modifient que dans le salon.")
         self.equipes_manuelles = False
+        self._annuler_decompte()
         self.chasseurs_choisis.clear()
         return "Retour au tirage au sort automatique."
 
@@ -1508,6 +1538,7 @@ class PartieManhunt:
         return unites
 
     def _nettoyer_duos(self):
+        self._annuler_decompte()
         """Cohérence : un duo doit être réciproque, et une invitation ne vise que des joueurs libres présents."""
         for jid, j in self.joueurs.items():
             if j.partenaire and (j.partenaire not in self.joueurs or self.joueurs[j.partenaire].partenaire != jid):
@@ -1529,6 +1560,7 @@ class PartieManhunt:
             raise ValueError("L'organisateur observateur ne joue pas.")
 
     def _former_duo(self, a: str, b: str):
+        self._annuler_decompte()
         ja, jb = self.joueurs[a], self.joueurs[b]
         ja.partenaire, jb.partenaire = b, a
         self.invitations_duo = {i: c for i, c in self.invitations_duo.items() if i not in (a, b) and c not in (a, b)}
@@ -1537,6 +1569,7 @@ class PartieManhunt:
         self._notifier_joueur(jb, f"Duo formé avec {ja.nom} !")
 
     def _casser_duo(self, jid: str):
+        self._annuler_decompte()
         j = self.joueurs[jid]
         autre = self.joueurs.get(j.partenaire) if j.partenaire else None
         j.partenaire = None
@@ -1719,6 +1752,7 @@ class PartieManhunt:
             raise ValueError(f"Il y a déjà {len(self.joueurs)} joueurs dans le salon.")
 
         # 2) tout est valide : on applique
+        self._annuler_decompte()
         for cle, v in changements.items():
             r = REGLAGES_PAR_CLE[cle]
             setattr(cfg, r.attr, _vers_config(r, v))
@@ -1983,6 +2017,9 @@ class PartieManhunt:
                 "observateur": self._est_observateur(id_joueur),
                 "pret": joueur.pret,
                 "duo": self._vue_duo(id_joueur),
+                "lancement_dans": (max(0, int(math.ceil(self.lancement_auto_ts - now)))
+                                   if self.phase == PhaseJeu.PREPARATION and self.lancement_auto_ts is not None else None),
+                "attente_lancement": self.blocage_lancement if self.phase == PhaseJeu.PREPARATION else None,
                 "duo_nom": (self.joueurs[joueur.partenaire].nom
                             if self.phase != PhaseJeu.PREPARATION and joueur.partenaire in self.joueurs else None),
             },
