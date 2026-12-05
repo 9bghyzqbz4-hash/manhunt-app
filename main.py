@@ -420,9 +420,6 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                         coords, precision, age, fix_id = lu
                         partie.recevoir_position_gps(id_joueur, coords, precision, age, fix_id)
 
-                elif action == "lancer":
-                    partie.lancer_partie(id_joueur)
-
                 elif action == "pause":
                     partie.basculer_pause(id_joueur)
 
@@ -492,9 +489,6 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                         msg = None
                     if msg:
                         await reponse_info(websocket, info=msg)
-
-                elif action == "sos":
-                    partie.declencher_sos(id_joueur, str(data.get("message", "Urgence"))[:100])
 
                 elif action == "abandon":
                     partie.abandonner_partie(id_joueur)
