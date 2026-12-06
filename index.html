@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icon-180.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Manhunt" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>MANHUNT</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
@@ -241,6 +247,9 @@
     .journal-ligne .h { color: var(--text2); font-variant-numeric: tabular-nums; margin-right: 6px; }
     .stats-ligne { font-size: 12.5px; padding: 4px 0; border-top: .5px solid var(--sep); }
     .stats-ligne:first-child { border-top: none; }
+    /* ---------- Carte sombre (thème sombre, ou Auto si le téléphone est en mode sombre) ---------- */
+    :root.sombre .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.75); }
+    @media (prefers-color-scheme: dark) { :root:not(.clair) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.75); } }
     /* ---------- Style épuré façon iOS ---------- */
     body { letter-spacing: -.011em; }
     #top-bar { border-radius: 28px; padding: 12px 18px; align-items: center; }
@@ -282,11 +291,24 @@
     <button class="lien" id="lien-admin" onclick="basculerModeAdmin()">Je suis l'organisateur</button>
   </div>
 
+  <div id="invite-modal" class="overlay">
+    <div class="card glass">
+      <h3>Inviter des joueurs</h3>
+      <img id="invite-qr" alt="QR code" style="display:none;width:100%;max-width:240px;margin:4px auto 10px;border-radius:18px;background:#fff;padding:8px;" />
+      <div class="pill" id="invite-code" style="display:inline-block;margin-bottom:16px;"></div>
+      <div class="stack">
+        <button class="btn-start" onclick="partagerLien()">Partager le lien</button>
+        <button class="btn-center" onclick="fermerModal('invite-modal')">Fermer</button>
+      </div>
+    </div>
+  </div>
+
   <div id="fin-modal" class="overlay">
     <div class="card glass">
       <h3>Fin de partie</h3>
       <p id="fin-texte"></p>
       <div class="aide" id="fin-stats"></div>
+      <button class="btn-start" id="btn-fin-trajets" style="width:100%;margin-bottom:8px;" onclick="voirTrajets()">Voir les trajets</button>
       <button class="btn-center" style="width:100%;" onclick="fermerModal('fin-modal')">Fermer</button>
     </div>
   </div>
@@ -311,6 +333,7 @@
         <p>Touche l'indicateur GPS pour recentrer la carte. En cas de problème, appelez-vous. Pas de routes, de voitures ni de propriétés privées.</p>
       </div>
       <div class="stack">
+        <button class="btn-center" id="btn-vibr" onclick="basculerVibrations()">Vibrations : oui</button>
         <button class="btn-center" id="btn-theme" onclick="basculerTheme()">🌙 Thème : Auto</button>
         <button class="btn-center" onclick="fermerModal('aide-modal')">Fermer</button>
       </div>
@@ -369,7 +392,7 @@
     <div class="salon-scroll">
       <div class="salon-head">
         <div class="salon-titre">Salon</div>
-        <div id="salon-code" class="pill" style="display:none;"></div>
+        <div id="salon-code" class="pill" style="display:none;cursor:pointer;" onclick="ouvrirInvitation()"></div>
       </div>
       <div class="prog">
         <div class="prog-txt"><span>Prêts</span><b id="prog-n">0/0</b></div>
@@ -391,6 +414,7 @@
       <span id="fugitifs">Fugitifs libres : 0</span>
     </div>
     <div class="actions-row" id="row-actions">
+      <button id="btn-fin" class="btn-center" style="display:none;" onclick="ouvrirModal('fin-modal')">Résumé</button>
       <button id="btn-trahir" class="btn-trahir" style="display:none;" onclick="envoyerAction({action: 'trahir'})">Trahir</button>
     </div>
     <div class="actions-row">
@@ -446,6 +470,8 @@
     const iconeMoi = carteOK ? L.divIcon({ className: "", html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) : null;
     const iconeAllie = carteOK ? L.divIcon({ className: "", html: '<div class="ally"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }) : null;
 
+    if (!("vibrate" in navigator)) $("btn-vibr").style.display = "none";
+    else $("btn-vibr").innerText = "Vibrations : " + (localStorage.getItem("manhunt_vibr") !== "0" ? "oui" : "non");
     new ResizeObserver(() => {
       document.documentElement.style.setProperty("--bottom-h", ($("bottom-bar").offsetHeight + 20) + "px");
     }).observe($("bottom-bar"));
@@ -455,19 +481,37 @@
 
     $("nom").value = localStorage.getItem("manhunt_nom") || "";
     $("code").value = localStorage.getItem("manhunt_code") || "";
+    // Arrivée par le lien / QR code : le code est déjà rempli (et une ancienne session d'une autre partie est oubliée)
+    (function () {
+      const c = new URLSearchParams(location.search).get("code");
+      if (!c) return;
+      const code = c.trim().toUpperCase().slice(0, 12);
+      $("code").value = code; localStorage.setItem("manhunt_code", code);
+      try { const s = JSON.parse(localStorage.getItem("manhunt_session") || "null"); if (s && s.code !== code) localStorage.removeItem("manhunt_session"); } catch (e) {}
+      try { history.replaceState(null, "", location.pathname); } catch (e) {}
+    })();
+    if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
     appliquerTheme(localStorage.getItem("manhunt_theme") || "auto");
 
     // ------------------------------------------------------------------
     // Utilitaires
     // ------------------------------------------------------------------
-    function afficherToast(message, critique = false) {
+    // --- Vibrations (Android ; l'iPhone ne les autorise pas dans le navigateur) ---
+    const VIBRATIONS = { capture: [500, 120, 500, 120, 500], zone: [150, 90, 150, 90, 150], revelation: [700], alerte: [250, 120, 250, 120, 250], depart: [350, 120, 350], fin: [900] };
+    let vibrationsActives = localStorage.getItem("manhunt_vibr") !== "0";
+    function vibrer(motif) { if (vibrationsActives && navigator.vibrate) { try { navigator.vibrate(VIBRATIONS[motif] || [200, 100, 200]); } catch (e) {} } }
+    function basculerVibrations() {
+      vibrationsActives = !vibrationsActives; localStorage.setItem("manhunt_vibr", vibrationsActives ? "1" : "0");
+      $("btn-vibr").innerText = "Vibrations : " + (vibrationsActives ? "oui" : "non"); vibrer("zone");
+    }
+    function afficherToast(message, critique = false, vib = null) {
       const conteneur = $("toasts");
       while (conteneur.children.length >= 4) conteneur.firstChild.remove();
       const el = document.createElement("div");
       el.className = "toast" + (critique ? " critique" : "");
       el.textContent = message;
       conteneur.appendChild(el);
-      if (critique && navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      if (vib) vibrer(vib); else if (critique) vibrer();
       setTimeout(() => el.remove(), critique ? 8000 : 3500);
     }
     // Les pseudos viennent d'autres joueurs : toujours du texte brut, jamais du HTML
@@ -500,6 +544,22 @@
     function envoyerAction(obj) {
       if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(obj)); return true; }
       return false;
+    }
+    // --- Invitation : lien + QR code (le code de partie est déjà rempli chez ceux qui scannent) ---
+    let lienInvitation = "";
+    function ouvrirInvitation() { envoyerAction({ action: "qr", base: location.origin }); }
+    function recevoirQR(d) {
+      lienInvitation = d.lien || "";
+      const img = $("invite-qr");
+      if (d.qr) { img.src = d.qr; img.style.display = "block"; } else img.style.display = "none";
+      $("invite-code").textContent = d.code || "";
+      ouvrirModal("invite-modal");
+    }
+    async function partagerLien() {
+      if (!lienInvitation) return;
+      try { if (navigator.share) { await navigator.share({ title: "Manhunt", url: lienInvitation }); return; } }
+      catch (e) { if (e && e.name === "AbortError") return; }
+      try { await navigator.clipboard.writeText(lienInvitation); afficherToast("Lien copié."); } catch (e) { afficherToast(lienInvitation); }
     }
     function recentrer() { if (carteOK && dernierePos) map.setView([dernierePos.lat, dernierePos.lon], 16); }
     function reinitialiserPartie() { if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) envoyerAction({ action: "reset" }); }
@@ -553,6 +613,7 @@
           return;
         }
         if (data.schema) { recevoirSchema(data.schema); return; }
+        if (data.lien) { recevoirQR(data); return; }
         if (data.historique) { dessinerTraces(data.historique); return; }
         if (data.info !== undefined) { traiterInfo(data); return; }
         if (data.haut_ecran) afficherEtat(data);
@@ -819,21 +880,30 @@
     // Traces (historique des déplacements)
     function basculerTraces() {
       fermerModal("admin-modal");
-      if (traceCouches.length) { traceCouches.forEach((c) => map.removeLayer(c)); traceCouches = []; $("btn-traces").innerText = "Traces"; return; }
-      envoyerAction({ action: "historique" });
+      if (traceCouches.length) { traceCouches.forEach((c) => map.removeLayer(c)); traceCouches = []; $("btn-traces").innerText = "Traces"; $("btn-fin-trajets").innerText = "Voir les trajets"; return; }
+      envoyerAction({ action: phaseCourante === "FIN" ? "trajets" : "historique" });
     }
+    function voirTrajets() { fermerModal("fin-modal"); basculerTraces(); }
     function dessinerTraces(h) {
       if (!carteOK) return;
       traceCouches.forEach((c) => map.removeLayer(c)); traceCouches = [];
       const couleurs = { chasseur: ROUGE, fugitif: "#0a84ff", corrompu: "#af52de" };
+      const tous = [];
       Object.values(h).forEach((t) => {
         if (!t.points || t.points.length < 2) return;
-        const ligne = L.polyline(t.points, { color: couleurs[t.role] || "#8e8e93", weight: 3, opacity: 0.8 }).addTo(map);
+        const couleur = couleurs[t.role] || "#8e8e93";
+        const ligne = L.polyline(t.points, { color: couleur, weight: 3, opacity: 0.8 }).addTo(map);
         ligne.bindTooltip(noeudTexte(t.nom));
         traceCouches.push(ligne);
+        // point d'arrivée avec le nom du joueur
+        const arrivee = L.circleMarker(t.points[t.points.length - 1], { radius: 5, color: "#fff", weight: 2, fillColor: couleur, fillOpacity: 1 }).addTo(map);
+        arrivee.bindTooltip(noeudTexte(t.nom), { permanent: true, direction: "top", offset: [0, -6] });
+        traceCouches.push(arrivee);
+        t.points.forEach((pt) => tous.push(pt));
       });
-      $("btn-traces").innerText = "Masquer traces";
-      afficherToast(traceCouches.length ? "Traces affichées." : "Pas encore de traces.");
+      if (tous.length) map.fitBounds(tous, { padding: [50, 50] });
+      $("btn-traces").innerText = "Masquer traces"; $("btn-fin-trajets").innerText = "Masquer les trajets";
+      if (!traceCouches.length) afficherToast("Pas de trajets enregistrés.");
     }
 
     // ------------------------------------------------------------------
@@ -968,6 +1038,7 @@
       $("next-event").style.display = "none";
       $("phase").style.display = salonOuvert ? "none" : "";
       $("top-bar").classList.toggle("salon", salonOuvert);
+      $("btn-fin").style.display = phase === "FIN" ? "block" : "none";
       $("role-row").style.display = (bas.mon_role || bas.observateur) ? "flex" : "none";
       const rg = data.reglages;
       if (rg && rg.avance_min !== undefined) $("aide-reglages").textContent = `Avance ${rg.avance_min} min · chasse ${rg.chasse_min} min · zone ${rg.diametre_m} m · ${rg.proportion_pct} % de chasseurs · révélation GPS toutes les ${rg.revelation_min} min (cercle de ${rg.rayon_revelation_m} m)${rg.evenements ? " · événements aléatoires" : ""}.`;
@@ -989,7 +1060,7 @@
         alerte.innerText = `HORS ZONE — reviens dans ${bas.avertissement_restant_sec} s`;
       } else alerte.style.display = "none";
 
-      (data.notifications || []).forEach((n) => afficherToast(n.message, n.critique));
+      (data.notifications || []).forEach((n) => afficherToast(n.message, n.critique, n.vib));
 
       // Boutons selon rôle / phase
       const enJeu = ["AVANCE_FUGITIFS", "CHASSE"].includes(actif);
