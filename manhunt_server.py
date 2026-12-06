@@ -272,6 +272,7 @@ class Notification:
     message: str
     timestamp_serveur: float
     critique: bool = False
+    vib: Optional[str] = None      # motif de vibration (capture, zone, revelation, alerte, depart, fin)
 
 
 @dataclass
@@ -552,6 +553,21 @@ class PartieManhunt:
         return "ok"
 
     # ------------------------------------------------------------------ notifications
+    _VIBRATIONS = (
+        ("sorti de la zone", "alerte"),
+        ("La zone rétrécit", "zone"), ("La zone va rétrécir", "zone"), ("Nouvelle zone activée", "zone"),
+        ("révélée", "revelation"), ("révélation", "revelation"), ("Un corrompu vous signale", "revelation"),
+        ("passé de votre côté", "capture"), ("Capturé !", "capture"), ("Vous avez été capturé", "capture"), ("a été capturé", "capture"),
+        ("Départ !", "depart"), ("minutes d'avance", "depart"), ("La chasse commence", "depart"), ("démarrent la poursuite", "depart"),
+        ("Fin de partie", "fin"),
+    )
+
+    def _motif_vibration(self, message: str) -> Optional[str]:
+        for mot, motif in self._VIBRATIONS:
+            if mot in message:
+                return motif
+        return None
+
     def _notifier_joueur(self, joueur: Joueur, message: str, critique: bool = False):
         joueur.notifications.append(Notification(
             id_notif=str(uuid.uuid4()),
@@ -559,6 +575,7 @@ class PartieManhunt:
             message=message,
             timestamp_serveur=self._now(),
             critique=critique,
+            vib=self._motif_vibration(message),
         ))
         joueur.notifs_emises += 1
         if len(joueur.notifications) > 50:
@@ -586,7 +603,7 @@ class PartieManhunt:
             return [], 0
         non_envoyees = j.notifs_emises - j.notifs_envoyees
         nouvelles = j.notifications[-non_envoyees:] if non_envoyees > 0 else []
-        return [{"message": n.message, "critique": n.critique} for n in nouvelles[-5:]], j.notifs_emises
+        return [{"message": n.message, "critique": n.critique, "vib": n.vib} for n in nouvelles[-5:]], j.notifs_emises
 
     def marquer_notifications_envoyees(self, id_joueur: str, total: int):
         j = self.joueurs.get(id_joueur)
@@ -1841,6 +1858,17 @@ class PartieManhunt:
         self._exiger_organisateur(id_demandeur)
         if not (self._est_observateur(id_demandeur) or self.phase == PhaseJeu.FIN):
             raise PermissionError("Les traces ne sont visibles que si tu observes sans jouer, ou une fois la partie finie.")
+        return self._traces()
+
+    def trajets_fin(self, id_joueur: str) -> dict:
+        """Une fois la partie terminée, tout le monde peut revoir les parcours (plus rien n'est secret)."""
+        if id_joueur not in self.joueurs:
+            raise PermissionError("Joueur inconnu.")
+        if self.phase != PhaseJeu.FIN:
+            raise RuntimeError("Les trajets sont visibles à la fin de la partie.")
+        return self._traces()
+
+    def _traces(self) -> dict:
         res = {}
         for j in self._participants().values():
             pts = list(j.trace)
