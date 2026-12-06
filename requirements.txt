@@ -1,3 +1,4 @@
 fastapi==0.115.14
 uvicorn[standard]==0.34.3
 websockets==15.0.1
+segno==1.6.1
