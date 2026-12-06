@@ -809,8 +809,6 @@ class PartieManhunt:
         delai = self.config.delai_lancement_sec
         if self.lancement_auto_ts is None:
             self.lancement_auto_ts = now + delai
-            if delai > 0:
-                self._notifier_tous(f"Tout le monde est prêt : départ dans {int(delai)} s. Touche « Prêt » pour annuler.")
         if now >= self.lancement_auto_ts:
             self.lancement_auto_ts = None
             try:
