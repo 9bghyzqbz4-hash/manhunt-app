@@ -1,0 +1,16 @@
+# Game save file: contains positions and roles, NEVER publish
+
+manhunt_save.json
+.manhunt_*.tmp
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets / environment
+.env
+
+# System
+.DS_Store
