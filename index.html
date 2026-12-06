@@ -72,7 +72,6 @@
     #phase { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #next-event { font-size: 12px; color: var(--text2); margin-top: 2px; }
     #btn-aide { flex: none; width: 36px; height: 36px; border-radius: 50%; padding: 0; font-size: 17px; background: var(--fill); color: var(--blue); }
-    #admin-banner { display: none; align-self: center; border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 600; color: var(--green); }
     #conn-banner { display: none; align-self: center; border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 700; color: #fff; background: var(--orange); box-shadow: var(--shadow); }
     #zone-alerte {
       display: none; border-radius: 18px; padding: 12px 16px; font-size: 15px; font-weight: 800; text-align: center;
@@ -124,7 +123,7 @@
       display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 24px; gap: 14px;
     }
     #login-modal h2 { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: -1px; }
-    #code-info { font-size: 14px; color: var(--text2); text-align: center; max-width: 300px; }
+    #code-info { display: none; font-size: 14px; color: var(--text2); text-align: center; max-width: 300px; }
     .group { width: 100%; max-width: 340px; background: var(--card); border-radius: 14px; overflow: hidden; }
     .group input { width: 100%; padding: 15px 16px; border: none; background: transparent; color: var(--text); font: inherit; font-size: 17px; outline: none; }
     .group input + input { border-top: .5px solid var(--sep); }
@@ -234,6 +233,7 @@
     .champ-bloc { border-top: .5px solid var(--sep); padding: 2px 0; }
     .champ-bloc .champ { padding: 6px 0 2px; }
     .champ-aide { font-size: 11.5px; color: var(--text2); line-height: 1.3; padding-bottom: 4px; }
+    .champ-info { color: var(--blue); margin-left: 6px; padding: 4px; cursor: pointer; font-size: 13px; }
     .champ-tag { font-size: 10.5px; color: var(--orange); }
     .sticky-save { position: sticky; bottom: -16px; margin: 12px -18px -16px; padding: 10px 18px 16px; background: var(--glass); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); z-index: 2; }
     .journal-ligne { font-size: 12.5px; padding: 3px 0; border-top: .5px solid var(--sep); }
@@ -241,6 +241,29 @@
     .journal-ligne .h { color: var(--text2); font-variant-numeric: tabular-nums; margin-right: 6px; }
     .stats-ligne { font-size: 12.5px; padding: 4px 0; border-top: .5px solid var(--sep); }
     .stats-ligne:first-child { border-top: none; }
+    /* ---------- Style épuré façon iOS ---------- */
+    body { letter-spacing: -.011em; }
+    #top-bar { border-radius: 28px; padding: 12px 18px; align-items: center; }
+    .top-gauche { min-width: 0; }
+    #timer { display: block; font-size: 34px; font-weight: 600; letter-spacing: -1.2px; line-height: 1; color: var(--text); }
+    #timer.pause { color: var(--orange); }
+    #phase { font-size: 12.5px; font-weight: 500; color: var(--text2); margin-top: 4px; text-align: left; }
+    #top-bar.salon { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0; justify-content: flex-end; }
+    #top-bar.salon #btn-aide { background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+    #btn-aide { width: 38px; height: 38px; font-size: 16px; font-weight: 600; }
+    #bottom-bar { border-radius: 30px; padding: 14px 16px; gap: 12px; }
+    #role-chip { font-size: 12px; font-weight: 600; padding: 4px 12px; letter-spacing: .3px; }
+    .status-row { font-size: 12.5px; font-weight: 500; color: var(--text2); }
+    #gps-badge { font-weight: 500; }
+    button { height: 50px; border-radius: 16px; font-size: 16px; font-weight: 600; }
+    .btn-start { background: var(--blue); color: #fff; }
+    .btn-reset { background: var(--fill); color: var(--orange); }
+    .btn-center { background: var(--fill); color: var(--blue); }
+    .toast { border-radius: 20px; font-size: 14px; font-weight: 500; }
+    .card { border-radius: 28px; }
+    .card h3 { font-size: 19px; font-weight: 600; }
+    #login-modal h2 { font-size: 44px; font-weight: 700; letter-spacing: -1.5px; }
+    .group { border-radius: 18px; }
   </style>
 </head>
 <body>
@@ -272,22 +295,20 @@
     <div class="card glass">
       <h3>Comment jouer</h3>
       <div class="aide">
-        <h4>But du jeu</h4>
-        <p>Les <b>chasseurs</b> doivent capturer tous les <b>fugitifs</b>. Les fugitifs gagnent s'il en reste un de libre à la fin du chrono.</p>
-        <h4>Duo</h4>
-        <p>À partir de 4 joueurs, tu choisis ton partenaire dans le salon : vous aurez toujours le même rôle (deux chasseurs ou deux fugitifs).</p>
-        <h4>La zone</h4>
-        <p>Reste dans le grand cercle. Elle rétrécit plusieurs fois, progressivement comme dans Fortnite : le prochain cercle apparaît en pointillés 2 min avant, puis la zone se resserre doucement vers lui. Dehors, tu as un court délai pour revenir (60 s par défaut), sinon tu es éliminé.</p>
-        <h4>Révélations GPS</h4>
-        <p>À intervalles réguliers pendant la chasse (5 min par défaut), la position approximative des fugitifs apparaît pour les chasseurs (cercles rouges).</p>
+        <h4>Cette partie</h4>
+        <p id="aide-reglages">…</p>
+        <h4>But</h4>
+        <p>Les chasseurs capturent tous les fugitifs. Les fugitifs gagnent s'il en reste un libre à la fin du chrono.</p>
         <h4>Capture</h4>
-        <p>Un chasseur qui reste à moins de 10 m d'un fugitif pendant quelques secondes (3 s) le capture automatiquement : pas de bouton, pas de confirmation. Le fugitif devient alors <b>corrompu</b> en secret.</p>
-        <h4>Corrompu</h4>
-        <p>Il joue encore fugitif pour les autres, mais aide les chasseurs : « Trahir » signale ceux qui sont proches de lui (toutes les 5 min).</p>
-        <h4>Sécurité</h4>
-        <p>En cas de problème, appelez-vous directement. Joue prudemment : routes, voitures et propriétés privées ne font pas partie du jeu.</p>
-        <h4>Carte</h4>
-        <p>Touche l'indicateur GPS (en bas à gauche) pour recentrer la carte sur toi.</p>
+        <p>Un chasseur qui reste tout près d'un fugitif quelques secondes le capture. Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir ».</p>
+        <h4>Zone</h4>
+        <p>Reste dans le cercle. Il rétrécit progressivement ; le prochain apparaît en pointillés. Dehors, tu as un court délai pour revenir.</p>
+        <h4>Révélations</h4>
+        <p>Régulièrement, la position approximative des fugitifs apparaît pour les chasseurs.</p>
+        <h4>Duo</h4>
+        <p>À partir de 4 joueurs, choisis ton partenaire dans le salon : même rôle pour vous deux.</p>
+        <h4>Bon à savoir</h4>
+        <p>Touche l'indicateur GPS pour recentrer la carte. En cas de problème, appelez-vous. Pas de routes, de voitures ni de propriétés privées.</p>
       </div>
       <div class="stack">
         <button class="btn-center" id="btn-theme" onclick="basculerTheme()">🌙 Thème : Auto</button>
@@ -323,10 +344,8 @@
       <div class="aide" id="onglet-partie" style="display:none;">
         <div class="groupe-titre" style="margin-top:2px;">Carte</div>
         <button id="btn-traces" class="btn-center" style="display:none;width:100%;" onclick="basculerTraces()">Traces</button>
-        <p class="champ-aide">Les traces (déplacements de tous les joueurs) ne sont visibles qu'en mode observateur ou une fois la partie terminée.</p>
         <div class="groupe-titre">Zone de danger</div>
         <button id="btn-reset" class="btn-reset" style="display:none;width:100%;" onclick="reinitialiserPartie()">Réinitialiser la partie</button>
-        <p class="champ-aide">Arrête tout, renvoie tout le monde à l'écran de connexion et crée un nouveau salon.</p>
       </div>
     </div>
   </div>
@@ -335,41 +354,37 @@
 
   <div id="top-wrap">
     <div id="top-bar" class="glass">
-      <span id="timer">0:00</span>
-      <div class="top-info">
+      <div class="top-gauche">
+        <span id="timer">0:00</span>
         <div id="phase">En attente</div>
-        <div id="next-event">-</div>
       </div>
+      <div id="next-event" style="display:none;"></div>
       <button id="btn-aide" onclick="ouvrirModal('aide-modal')" aria-label="Aide">?</button>
     </div>
     <div id="conn-banner">Reconnexion…</div>
     <div id="zone-alerte"></div>
-    <div id="admin-banner" class="glass">ORGANISATEUR — Code joueurs : <span id="banner-code">-</span></div>
   </div>
 
   <div id="salon" class="salon glass" style="display:none;">
     <div class="salon-scroll">
       <div class="salon-head">
-        <div><div class="salon-titre">Salon</div><div class="salon-sous" id="salon-nb">0 joueur</div></div>
+        <div class="salon-titre">Salon</div>
         <div id="salon-code" class="pill" style="display:none;"></div>
       </div>
       <div class="prog">
-        <div class="prog-txt"><span>Joueurs prêts</span><b id="prog-n">0/0</b></div>
+        <div class="prog-txt"><span>Prêts</span><b id="prog-n">0/0</b></div>
         <div class="prog-bar"><div id="prog-fill"></div></div>
       </div>
       <div id="salon-attente" class="attente"></div>
-      <div class="chips" id="salon-reglages"></div>
       <div id="duo-invitations"></div>
       <div id="salon-duos"></div>
-      <div class="hint" id="salon-aide"></div>
     </div>
   </div>
 
   <div id="bottom-bar" class="glass">
-    <div class="role-row" onclick="basculerCompact()">
+    <div class="role-row" id="role-row">
       <span id="role-chip">-</span>
       <span id="objectif"></span>
-      <span class="chev" id="chev">▾</span>
     </div>
     <div class="status-row">
       <span id="gps-badge" onclick="recentrer()" style="cursor:pointer;" title="Recentrer la carte sur moi"><span class="dot" id="gps-dot"></span><span id="gps-texte">GPS…</span></span>
@@ -383,7 +398,7 @@
     </div>
     <div class="actions-row" id="row-admin">
       <button id="btn-pause" class="btn-reset" style="display:none;" onclick="envoyerAction({action: 'pause'})">Pause</button>
-      <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirDashboard()">Tableau de bord</button>
+      <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirDashboard()">Gérer</button>
       <button id="btn-abandon" class="btn-center" style="display:none;" onclick="abandonner()">Abandon</button>
     </div>
   </div>
@@ -453,7 +468,7 @@
       el.textContent = message;
       conteneur.appendChild(el);
       if (critique && navigator.vibrate) navigator.vibrate([200, 100, 200]);
-      setTimeout(() => el.remove(), critique ? 9000 : 5000);
+      setTimeout(() => el.remove(), critique ? 8000 : 3500);
     }
     // Les pseudos viennent d'autres joueurs : toujours du texte brut, jamais du HTML
     function noeudTexte(t) { const s = document.createElement("span"); s.textContent = t; return s; }
@@ -492,8 +507,6 @@
     function activerInterfaceAdmin(codePartie) {
       $("btn-reset").style.display = "block";
       $("btn-joueurs").style.display = "block";
-      $("admin-banner").style.display = "block";
-      if (codePartie) $("banner-code").innerText = codePartie;
       if (!adminActif) { adminActif = true; if (carteOK) setTimeout(() => map.invalidateSize(), 100); }
     }
     function sauvegarderSession(code) {
@@ -587,7 +600,7 @@
         $("login-modal").style.display = "flex";
       }
       if (data.is_admin) activerInterfaceAdmin(data.code_partie);
-      afficherToast(data.info, !!data.erreur || data.rejoint === false);
+      if (data.rejoint !== true) afficherToast(data.info, !!data.erreur || data.rejoint === false);
     }
 
     // ------------------------------------------------------------------
@@ -630,11 +643,6 @@
       ["joueurs", "reglages", "journal", "partie"].forEach((x) => { $("onglet-" + x).style.display = x === n ? "block" : "none"; });
       document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("actif", b.dataset.t === n));
     }
-    function basculerCompact() {
-      const c = $("bottom-bar").classList.toggle("compact");
-      localStorage.setItem("manhunt_compact", c ? "1" : "0");
-    }
-    if (localStorage.getItem("manhunt_compact") === "1") $("bottom-bar").classList.add("compact");
     // Toucher en dehors d'une fenêtre la ferme
     document.querySelectorAll(".overlay").forEach((o) => o.addEventListener("click", (e) => { if (e.target === o) fermerModal(o.id); }));
     function mini(texte, action, danger, confirmation) {
@@ -674,7 +682,13 @@
           input.min = c.lo; input.max = c.hi; input.step = c.pas; input.inputMode = "decimal";
         }
         ligne.append(lib, input); bloc.appendChild(ligne);
-        if (c.aide) { const a = document.createElement("div"); a.className = "champ-aide"; a.textContent = c.aide; bloc.appendChild(a); }
+        if (c.aide) {
+          // l'aide est repliée : on la voit en touchant le petit ⓘ
+          const a = document.createElement("div"); a.className = "champ-aide"; a.textContent = c.aide; a.style.display = "none"; bloc.appendChild(a);
+          const i = document.createElement("span"); i.className = "champ-info"; i.textContent = "ⓘ";
+          i.onclick = () => { a.style.display = a.style.display === "none" ? "block" : "none"; };
+          lib.appendChild(i);
+        }
         champsReglages[c.cle] = { c, input, tag };
         noeuds.push(bloc);
       });
@@ -692,7 +706,7 @@
       Object.values(champsReglages).forEach(({ c, input, tag }) => {
         const verrou = c.quand === "salon" && !salon;
         input.disabled = verrou || fin;
-        tag.textContent = verrou ? " 🔒 salon uniquement" : (c.quand === "prolonger" && !salon ? " (prolonger seulement)" : "");
+        tag.textContent = verrou ? " 🔒" : "";
         if (c.quand === "prolonger" && !salon && cur && cur[c.cle] !== undefined) input.min = cur[c.cle];
       });
     }
@@ -766,8 +780,8 @@
         if (salon) {
           const info = document.createElement("p");
           info.style.cssText = "font-size:12px;color:var(--text2);margin:8px 0 6px;";
-          info.textContent = a.equipes_manuelles ? "Équipes manuelles : les joueurs non cochés seront fugitifs (au moins 1 de chaque)." : `Équipes : tirage au sort automatique (≈ ${a.reglages.proportion_pct} % chasseurs${a.reglages.mode_duo ? ", par duo" : ""}).`;
-          blocs.push(info);
+          info.textContent = a.equipes_manuelles ? "Équipes manuelles actives." : "";
+          if (info.textContent) blocs.push(info);
           if (a.equipes_manuelles) { const r = document.createElement("div"); r.className = "mini-row"; r.appendChild(mini("Revenir au tirage au sort", { action: "tirage" }, false)); blocs.push(r); }
         }
         $("onglet-joueurs").replaceChildren(...blocs);
@@ -868,8 +882,8 @@
     function rendreSalon(data, bas) {
       const duo = bas.duo || { mode: false, actif: false, recues: [], envoyee: null, partenaire: null, seuls: 0, nb: 0, min: 4 };
       const att = $("salon-attente");
-      if (bas.lancement_dans !== null && bas.lancement_dans !== undefined) { att.className = "attente go"; att.textContent = `Départ dans ${bas.lancement_dans} s… (touche « Prêt » pour annuler)`; }
-      else { att.className = "attente"; att.textContent = bas.attente_lancement ? `En attente — ${bas.attente_lancement}` : ""; }
+      if (bas.lancement_dans !== null && bas.lancement_dans !== undefined) { att.className = "attente go"; att.textContent = `Départ dans ${bas.lancement_dans} s`; }
+      else { att.className = "attente"; const r = bas.attente_lancement; att.textContent = (bas.est_admin && r && !/^Pas encore prêts/.test(r)) ? r : ""; }
       const sig = JSON.stringify([data.salon, bas.duo, data.reglages, bas.est_admin, bas.observateur, bas.code_partie]);
       if (sig === signatures.salon) return;
       signatures.salon = sig;
@@ -878,21 +892,14 @@
       const requis = participants;   // l'organisateur doit aussi se mettre prêt (sauf s'il observe)
       const prets = requis.filter((j) => j.pret).length;
 
-      $("salon-nb").textContent = `${joueurs.length} joueur${joueurs.length > 1 ? "s" : ""} dans le salon`;
       $("prog-n").textContent = `${prets}/${requis.length}`;
       $("prog-fill").style.width = (requis.length ? Math.round(100 * prets / requis.length) : 0) + "%";
       $("prog-fill").classList.toggle("complet", requis.length > 0 && prets === requis.length);
       const code = $("salon-code");
       if (bas.est_admin && bas.code_partie) { code.style.display = "block"; code.textContent = bas.code_partie; } else code.style.display = "none";
 
-      const rg = data.reglages || {}, puces = [];
-      if (rg.avance_min !== undefined) puces.push(`Avance ${rg.avance_min} min`, `Chasse ${rg.chasse_min} min`, `Zone ${rg.diametre_m} m`, `${rg.proportion_pct} % chasseurs`, `Révélation toutes les ${rg.revelation_min} min`);
-      if (rg.evenements) puces.push("Événements");
-      if (duo.mode) puces.push("Jeu en duo");
-      $("salon-reglages").replaceChildren(...puces.map((t) => el("span", "chip", t)));
 
       const inv = [];
-      if (duo.mode && !duo.actif) inv.push(el("div", "hint", `Les duos se débloquent à partir de ${duo.min} joueurs (encore ${Math.max(0, duo.min - duo.nb)} à attendre).`));
       duo.recues.forEach((r) => {
         const c = el("div", "invit"); const act = el("div", "invit-actions");
         act.append(bouton("Accepter", "mini ok", { action: "duo_repondre", pid: r.pid, accepte: true }), bouton("Refuser", "mini danger", { action: "duo_repondre", pid: r.pid, accepte: false }));
@@ -914,37 +921,20 @@
         });
         paires.sort((x, y) => (x[0].pid < y[0].pid ? -1 : 1));
         if (paires.length) {
-          sections.push(el("div", "sec-titre", `Duos (${paires.length})`));
           const g = el("div", "cartes");
           paires.forEach((pr, i) => g.appendChild(ligneDuo(pr[0], pr[1], PALETTE_DUOS[i % PALETTE_DUOS.length], pr.some((x) => x.moi))));
           sections.push(g);
         }
         const libres = joueurs.filter((j) => !vus.has(j.pid));
         if (libres.length) {
-          sections.push(el("div", "sec-titre", paires.length ? "Sans duo" : "Joueurs"));
           const g = el("div", "cartes"); libres.forEach((j) => g.appendChild(carteJoueur(j, duo, peutDuo))); sections.push(g);
         }
       } else {
-        sections.push(el("div", "sec-titre", "Joueurs"));
         const g = el("div", "cartes"); joueurs.forEach((j) => g.appendChild(carteJoueur(j, duo, false))); sections.push(g);
       }
       $("salon-duos").replaceChildren(...sections);
 
-      const monAide = duo.actif && !duo.partenaire ? "Choisis ton duo en touchant « Faire duo » sur un joueur, puis " : "";
-      $("salon-aide").textContent = bas.est_admin
-        ? "La partie démarre toute seule quand tout le monde est prêt ✓" + (duo.actif ? " et en duo" : "") + " (toi aussi). Réglages, équipes et exclusions : Tableau de bord."
-        : monAide + (monAide ? "touche « Je suis prêt »" : "Touche « Je suis prêt »") + " (ou ta carte) quand tu es bien placé. Garde l'appli ouverte et le GPS activé.";
       joueurs.forEach((j) => { pidsVus.add(j.pid); if (j.pret) pretsVus.add(j.pid); else pretsVus.delete(j.pid); });
-    }
-
-    // Texte d'objectif : la capture est automatique, on affiche la distance et le temps réglés par l'organisateur
-    function objectifRole(role, bas) {
-      if (role === "chasseur") {
-        if (bas.capture_en_cours) return `Contact ! Reste à portée : capture dans ${bas.capture_en_cours.reste_sec} s…`;
-        return `Reste à moins de ${bas.capture_m} m d'un fugitif pendant ${bas.capture_contact_s} s : il est capturé automatiquement.`;
-      }
-      if (role === "fugitif") return `Reste libre et dans la zone jusqu'à la fin du chrono. Un chasseur qui reste à moins de ${bas.capture_m} m de toi pendant ${bas.capture_contact_s} s te capture.`;
-      return OBJECTIFS[role] || "";
     }
 
     function afficherEtat(data) {
@@ -962,23 +952,35 @@
       const role = bas.mon_role;
       if (bas.observateur) {
         $("role-chip").innerText = "Observateur"; $("role-chip").className = "";
-        $("objectif").innerText = "Tu supervises la partie sans jouer : carte complète et tableau de bord.";
+        $("objectif").innerText = "";
       } else {
         $("role-chip").innerText = role || "En attente";
         $("role-chip").className = role || "";
-        $("objectif").innerText = role ? `${objectifRole(role, bas)}${bas.duo_nom ? " Ton duo : " + bas.duo_nom + "." : ""}` : "Les rôles sont tirés au sort au lancement.";
+        const infos = [];
+        if (role === "chasseur" && bas.capture_en_cours) infos.push(`Contact ! Capture dans ${bas.capture_en_cours.reste_sec} s`);
+        if (bas.duo_nom) infos.push(`Duo : ${bas.duo_nom}`);
+        $("objectif").innerText = infos.join(" · ");
       }
-      $("fugitifs").innerText = `Fugitifs libres : ${bas.nombre_fugitifs_libres}`;
+      $("fugitifs").innerText = `${bas.nombre_fugitifs_libres} fugitif${bas.nombre_fugitifs_libres > 1 ? "s" : ""} libre${bas.nombre_fugitifs_libres > 1 ? "s" : ""}`;
+      const salonOuvert = phase === "PREPARATION";
+      $("fugitifs").style.display = salonOuvert ? "none" : "";
+      $("timer").style.display = salonOuvert ? "none" : "";
+      $("next-event").style.display = "none";
+      $("phase").style.display = salonOuvert ? "none" : "";
+      $("top-bar").classList.toggle("salon", salonOuvert);
+      $("role-row").style.display = (bas.mon_role || bas.observateur) ? "flex" : "none";
+      const rg = data.reglages;
+      if (rg && rg.avance_min !== undefined) $("aide-reglages").textContent = `Avance ${rg.avance_min} min · chasse ${rg.chasse_min} min · zone ${rg.diametre_m} m · ${rg.proportion_pct} % de chasseurs · révélation GPS toutes les ${rg.revelation_min} min (cercle de ${rg.rayon_revelation_m} m)${rg.evenements ? " · événements aléatoires" : ""}.`;
 
       // GPS
       const g = bas.gps || { etat: "attente" };
       $("gps-dot").className = "dot " + g.etat;
       let txt = GPS_LIB[g.etat] || "GPS";
-      if (g.precision_m && (g.etat === "ok" || g.etat === "faible")) txt += ` ±${g.precision_m} m`;
       if (bas.distance_bord_zone_m !== null && bas.distance_bord_zone_m !== undefined && !["FIN", "PREPARATION"].includes(phase)) {
-        txt += bas.distance_bord_zone_m >= 0 ? ` · bord à ${bas.distance_bord_zone_m} m` : ` · hors zone (${-bas.distance_bord_zone_m} m)`;
+        if (bas.distance_bord_zone_m < 0) txt += ` · hors zone`;
+        else if (bas.distance_bord_zone_m < 50) txt += ` · bord à ${bas.distance_bord_zone_m} m`;
       }
-      $("gps-texte").innerText = txt;
+      $("gps-texte").innerText = txt === GPS_LIB.ok ? "GPS" : txt;
 
       // Alerte hors zone
       const alerte = $("zone-alerte");
@@ -1010,7 +1012,7 @@
       // Bouton « prêt » (joueurs, dans le salon)
       const btnPret = $("btn-pret");
       btnPret.style.display = (phase === "PREPARATION" && !bas.observateur) ? "block" : "none";
-      btnPret.innerText = bas.pret ? "✓ Prêt (touche pour annuler)" : "Je suis prêt";
+      btnPret.innerText = bas.pret ? "Prêt ✓" : "Je suis prêt";
       btnPret.className = bas.pret ? "btn-center" : "btn-start";
 
       // Organisateur
@@ -1023,7 +1025,7 @@
       } else if (adminActif) {
         // Cet appareil n'est plus l'organisateur (le PIN a été utilisé ailleurs) : on retire les commandes
         adminActif = false;
-        ["btn-pause", "btn-joueurs", "btn-reset", "btn-traces", "admin-banner"].forEach((id) => { $(id).style.display = "none"; });
+        ["btn-pause", "btn-joueurs", "btn-reset", "btn-traces"].forEach((id) => { $(id).style.display = "none"; });
       }
 
       if (phase === "FIN" && !finAffichee) {
