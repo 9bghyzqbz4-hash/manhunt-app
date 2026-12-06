@@ -11,6 +11,8 @@ import math
 import os
 import re
 import secrets
+import struct
+import zlib
 import tempfile
 import time
 from collections import deque
@@ -20,7 +22,12 @@ from typing import Deque, Dict, List
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+
+try:
+    import segno
+except ImportError:  # le QR code est un confort : sans la bibliothèque, on affiche seulement le lien et le code
+    segno = None
 
 from manhunt_server import ConfigJeu, Coordonnees, PartieManhunt, nettoyer_texte
 
@@ -256,6 +263,75 @@ async def accueil():
     })
 
 
+# --------------------------------------------------------------------------
+# Installation sur l'écran d'accueil (icône, manifeste, service worker minimal)
+# --------------------------------------------------------------------------
+_ICONES: Dict[int, bytes] = {}
+
+
+def _icone_png(taille: int) -> bytes:
+    """Icône dessinée à la volée (viseur sur fond sombre), en PNG, sans bibliothèque d'images."""
+    if taille in _ICONES:
+        return _ICONES[taille]
+    cx = cy = taille / 2.0
+    R, ep, rp = taille * 0.30, taille * 0.040, taille * 0.075
+
+    def couv(d: float) -> float:   # couverture anti-crénelée : d <= 0 = dans la forme
+        return max(0.0, min(1.0, 0.5 - d))
+
+    lignes = bytearray()
+    for y in range(taille):
+        lignes.append(0)
+        t = y / taille
+        fond = (int(14 + 10 * t), int(14 + 10 * t), int(22 + 20 * t))
+        for x in range(taille):
+            dx, dy = x + 0.5 - cx, y + 0.5 - cy
+            r = math.hypot(dx, dy)
+            adx, ady = abs(dx), abs(dy)
+            blanc = couv(abs(r - R) - ep / 2)
+            blanc = max(blanc,
+                        couv(max(adx - ep / 2, R * 0.68 - ady, ady - R * 1.28)),
+                        couv(max(ady - ep / 2, R * 0.68 - adx, adx - R * 1.28)))
+            rouge = couv(r - rp)
+            c = [fond[i] + (255 - fond[i]) * blanc for i in range(3)]
+            c = [c[0] + (255 - c[0]) * rouge, c[1] + (59 - c[1]) * rouge, c[2] + (48 - c[2]) * rouge]
+            lignes.extend(int(v) for v in c)
+
+    def bloc(type_: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + type_ + data + struct.pack(">I", zlib.crc32(type_ + data) & 0xFFFFFFFF)
+
+    png = (b"\x89PNG\r\n\x1a\n" + bloc(b"IHDR", struct.pack(">IIBBBBB", taille, taille, 8, 2, 0, 0, 0))
+           + bloc(b"IDAT", zlib.compress(bytes(lignes), 9)) + bloc(b"IEND", b""))
+    _ICONES[taille] = png
+    return png
+
+
+@app.get("/manifest.webmanifest")
+async def manifeste():
+    return JSONResponse({
+        "name": "Manhunt", "short_name": "Manhunt", "start_url": "/", "scope": "/", "display": "standalone",
+        "orientation": "portrait", "background_color": "#000000", "theme_color": "#000000",
+        "icons": [{"src": "/icon-180.png", "sizes": "180x180", "type": "image/png"},
+                  {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}],
+    }, media_type="application/manifest+json")
+
+
+@app.get("/icon-{taille}.png")
+async def icone(taille: int):
+    if taille not in (180, 512):
+        return Response(status_code=404)
+    return Response(_icone_png(taille), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/sw.js")
+async def service_worker():
+    # Service worker minimal : il ne met rien en cache (le jeu a besoin du réseau en direct), il rend juste l'app installable.
+    return Response("self.addEventListener('install', () => self.skipWaiting());\n"
+                    "self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));\n"
+                    "self.addEventListener('fetch', () => {});\n",
+                    media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/healthz")
 async def healthz():
     return JSONResponse({"ok": True})
@@ -442,6 +518,17 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                 elif action == "pret":
                     partie.basculer_pret(id_joueur)
 
+                elif action == "qr":
+                    # Lien d'invitation + QR code : réservé à l'organisateur (le code de partie ne doit pas être public)
+                    if id_joueur != partie.organisateur_id:
+                        raise PermissionError("Réservé à l'organisateur.")
+                    base = urlparse(str(data.get("base", ""))[:200])
+                    if base.scheme not in ("http", "https") or not base.netloc:
+                        raise ValueError("Adresse invalide.")
+                    lien = f"{base.scheme}://{base.netloc}/?code={partie.code_participation}"
+                    uri = segno.make(lien, error="m").svg_data_uri(scale=8, border=2, dark="#000000", light="#ffffff") if segno else None
+                    await websocket.send_text(json.dumps({"qr": uri, "lien": lien, "code": partie.code_participation}))
+
                 elif action in ("duo_inviter", "duo_repondre", "duo_annuler", "duo_quitter", "duo_completer", "duo_defaire"):
                     pid = str(data.get("pid", ""))[:16]
                     if action == "duo_inviter":
@@ -457,6 +544,9 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                     else:
                         msg = partie.admin_defaire_duo(id_joueur, pid)
                     await reponse_info(websocket, info=msg)
+
+                elif action == "trajets":
+                    await websocket.send_text(json.dumps({"historique": partie.trajets_fin(id_joueur)}))
 
                 elif action == "schema":
                     # Description des réglages (limites, aides...) : demandée une fois par le tableau de bord
@@ -510,4 +600,3 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
         if srv.connexions.get(id_joueur) is websocket:
             srv.connexions.pop(id_joueur, None)
             srv.partie.gerer_deconnexion(id_joueur)
-            
