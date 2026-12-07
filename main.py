@@ -526,7 +526,12 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                     if base.scheme not in ("http", "https") or not base.netloc:
                         raise ValueError("Adresse invalide.")
                     lien = f"{base.scheme}://{base.netloc}/?code={partie.code_participation}"
-                    uri = segno.make(lien, error="m").svg_data_uri(scale=8, border=2, dark="#000000", light="#ffffff") if segno else None
+                    uri = None
+                    if segno is not None:
+                        try:   # PNG en base64 : le format le plus compatible avec tous les navigateurs
+                            uri = segno.make(lien, error="m").png_data_uri(scale=8, border=2, dark="#000000", light="#ffffff")
+                        except Exception:
+                            logger.exception("Génération du QR code impossible")
                     await websocket.send_text(json.dumps({"qr": uri, "lien": lien, "code": partie.code_participation}))
 
                 elif action in ("duo_inviter", "duo_repondre", "duo_annuler", "duo_quitter", "duo_completer", "duo_defaire"):
