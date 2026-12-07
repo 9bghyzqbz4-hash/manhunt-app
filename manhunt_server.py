@@ -45,6 +45,8 @@ class ConfigJeu:
     mode_duo: bool = True                   # jeu en duo (à partir de 4 joueurs) : le tirage au sort attribue les rôles par duo
 
     # --- Capture ---
+    declenchement_capture: str = "bouton"       # "bouton" : le chasseur appuie sur « Capturer » | "auto" : capture toute seule au contact
+    delai_echec_capture_sec: float = 10.0       # mode bouton : attente après une tentative ratée (empêche de « sonder » en appuyant en boucle)
     # Capture AUTOMATIQUE : un chasseur qui reste à portée d'un fugitif le capture, sans bouton ni confirmation
     distance_max_capture_m: float = 10.0        # distance mesurée entre le chasseur et le fugitif
     capture_contact_sec: float = 3.0            # temps passé à portée avant la capture (évite les faux positifs GPS)
@@ -151,10 +153,15 @@ REGLAGES: Tuple[Reglage, ...] = (
     # --- Capture & corrompus ---
     Reglage("mode_capture", "Capture et corrompus", "Quand un fugitif est capturé", "mode_capture", "salon", type="choix",
             choix=(("corrompu", "Il devient corrompu (traître secret)"), ("elimine", "Il est éliminé")),),
-    Reglage("distance_max_capture_m", "Capture et corrompus", "Distance de capture automatique (m)", "distance_max_capture_m", "live", lo=3, hi=100, pas=1,
-            aide="Un chasseur qui reste à cette distance d'un fugitif le capture tout seul, sans bouton."),
+    Reglage("declenchement_capture", "Capture et corrompus", "Déclenchement de la capture", "declenchement_capture", "live", type="choix",
+            choix=(("bouton", "Par bouton (le chasseur appuie)"), ("auto", "Automatique au contact")),
+            aide="Bouton : le chasseur doit trouver le fugitif et appuyer sur « Capturer » (le serveur vérifie la distance et le GPS). Automatique : capture toute seule au contact."),
+    Reglage("delai_echec_capture_sec", "Capture et corrompus", "Attente après une capture ratée (s)", "delai_echec_capture_sec", "live", lo=0, hi=60, pas=1,
+            aide="Mode bouton : évite d'appuyer en boucle pour repérer un fugitif caché."),
+    Reglage("distance_max_capture_m", "Capture et corrompus", "Distance de capture (m)", "distance_max_capture_m", "live", lo=3, hi=100, pas=1,
+            aide="Distance maximale entre le chasseur et le fugitif pour capturer (bouton ou automatique)."),
     Reglage("capture_contact_sec", "Capture et corrompus", "Temps de contact avant capture (s)", "capture_contact_sec", "live", lo=0, hi=30, pas=1,
-            aide="Temps à rester à portée. 0 = capture immédiate. Un peu de délai évite les captures dues à un coup de GPS."),
+            aide="Mode automatique uniquement. Temps à rester à portée. 0 = capture immédiate. Un peu de délai évite les captures dues à un coup de GPS."),
     Reglage("capture_precision_max_m", "Capture et corrompus", "Précision GPS requise pour capturer (± m)", "capture_precision_max_m", "live", lo=5, hi=50, pas=5,
             aide="Si le GPS d'un des deux est moins précis que ça, aucune capture (évite les faux positifs)."),
     Reglage("portee_trahison_m", "Capture et corrompus", "Portée de la trahison (m)", "portee_trahison_m", "live", lo=50, hi=1000, pas=10,
@@ -755,7 +762,7 @@ class PartieManhunt:
         if hors_ligne:
             raise RuntimeError(
                 "Hors ligne : " + ", ".join(hors_ligne)
-                + ". Attends leur retour, ou exclus-les depuis le Tableau de bord."
+                + ". Attends leur retour, ou exclus-les depuis les Réglages."
             )
         a_retirer: List[str] = []
         presents = {jid: j for jid, j in self._participants().items() if jid not in a_retirer}
@@ -1159,6 +1166,39 @@ class PartieManhunt:
                 self._contacts.pop(fid, None)
                 self._finaliser_capture(self.joueurs[fid], chasseur)
 
+    def capturer(self, id_joueur: str) -> str:
+        """Mode « bouton » : le chasseur appuie quand il a trouvé un fugitif. Le serveur revérifie TOUT (rôle, phase, distance, GPS)."""
+        cfg = self.config
+        if cfg.declenchement_capture != "bouton":
+            raise RuntimeError("Dans cette partie, la capture est automatique.")
+        if self.phase != PhaseJeu.CHASSE:
+            raise RuntimeError("La capture n'est possible que pendant la chasse.")
+        h = self.joueurs.get(id_joueur)
+        if not h or h.role != Role.CHASSEUR or h.corrompu or not h.est_actif:
+            raise PermissionError("Seuls les chasseurs en jeu peuvent capturer.")
+        now = self._now()
+        attente = h.derniere_demande_capture_ts + cfg.delai_echec_capture_sec - now
+        if attente > 0:
+            raise RuntimeError(f"Patiente {int(math.ceil(attente))} s avant de retenter.")
+        age_max = min(cfg.capture_age_position_max_sec, cfg.capture_age_auto_max_sec)
+        if not (h.position_reelle is not None and self._position_fraiche(h, now, age_max)
+                and h.precision_gps_m <= cfg.capture_precision_max_m):
+            raise RuntimeError("Ton GPS n'est pas assez précis ou à jour pour capturer.")
+        proche: Optional[Tuple[float, Joueur]] = None
+        for f in self.joueurs.values():
+            if f.role != Role.FUGITIF or f.corrompu or not f.est_actif or f.position_reelle is None:
+                continue
+            if not self._position_fraiche(f, now, age_max) or f.precision_gps_m > cfg.capture_precision_max_m:
+                continue
+            d = h.position_reelle.distance_metres(f.position_reelle)
+            if d <= cfg.distance_max_capture_m and (proche is None or d < proche[0]):
+                proche = (d, f)
+        if proche is None:
+            h.derniere_demande_capture_ts = now   # tentative ratée : petite attente
+            raise RuntimeError("Aucun fugitif à portée.")
+        self._finaliser_capture(proche[1], h)
+        return f"{proche[1].nom} capturé !"
+
     def _finaliser_capture(self, fugitif: Joueur, chasseur: Optional[Joueur] = None):
         if not fugitif.est_actif or fugitif.role != Role.FUGITIF or fugitif.corrompu:
             return
@@ -1300,7 +1340,10 @@ class PartieManhunt:
                 self._verifier_conditions_victoire(temps_ecoule=True)
                 return
 
-            self._detecter_captures(now, dt)
+            if cfg.declenchement_capture == "auto":
+                self._detecter_captures(now, dt)
+            else:
+                self._contacts.clear()
             if self.phase == PhaseJeu.FIN:
                 return
 
@@ -1987,6 +2030,11 @@ class PartieManhunt:
             if restes:
                 capture_en_cours = {"reste_sec": int(math.ceil(min(restes)))}
 
+        capture_attente = 0
+        if joueur.role == Role.CHASSEUR and not joueur.corrompu:
+            reste_c = joueur.derniere_demande_capture_ts + cfg.delai_echec_capture_sec - now
+            capture_attente = int(math.ceil(reste_c)) if reste_c > 0 else 0
+
         prochaine_zone = None
         if self.zone.couleur == "ORANGE" and self.zone.prochain_centre and self.zone.prochain_diametre:
             prochaine_zone = {"centre": self._c(self.zone.prochain_centre), "diametre_m": self.zone.prochain_diametre}
@@ -2054,6 +2102,8 @@ class PartieManhunt:
                 "trahison_attente_sec": trahison_attente,
                 "capture_en_cours": capture_en_cours,
                 "capture_m": round(cfg.distance_max_capture_m, 1),
+                "capture_mode": cfg.declenchement_capture,
+                "capture_attente_sec": capture_attente,
                 "capture_contact_s": round(cfg.capture_contact_sec, 1),
                 "avertissement_restant_sec": avert_restant,
                 "distance_bord_zone_m": distance_bord,
