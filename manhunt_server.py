@@ -189,6 +189,17 @@ PRESETS_REGLAGES = (
 )
 
 
+# Réglages gardés dans le moteur (leur valeur par défaut s'applique, et le serveur les valide toujours)
+# mais NON affichés à l'organisateur : fixes ou trop techniques. Pour en réafficher un, il suffit de le retirer d'ici.
+REGLAGES_CACHES = frozenset({
+    "delai_lancement_sec", "diametre_final_m", "nb_reductions", "duree_reduction_min", "delai_retour_zone_sec",
+    "marge_tolerance_zone_m", "maintenir_diametre_final_100m", "max_joueurs", "max_revelations_par_fugitif",
+    "duree_effet_evenement_sec", "capture_contact_sec", "delai_echec_capture_sec", "capture_precision_max_m",
+    "portee_trahison_m", "rayon_revelation_trahison_m", "cooldown_trahison_min", "seuil_precision_gps_max_m",
+    "fraicheur_gps_max_sec", "timeout_gps_inactif_sec", "delai_max_deconnexion_min", "vitesse_max_plausible_ms",
+})
+
+
 def _afficher(r: Reglage, valeur):
     """Valeur du jeu -> valeur montrée à l'organisateur (minutes, pourcentage...)."""
     if r.type != "nombre":
@@ -211,6 +222,8 @@ def _schema_reglages() -> dict:
     defaut = ConfigJeu()
     champs = []
     for r in REGLAGES:
+        if r.cle in REGLAGES_CACHES:
+            continue
         champs.append({
             "cle": r.cle, "groupe": r.groupe, "libelle": r.libelle, "type": r.type, "quand": r.quand,
             "lo": r.lo, "hi": r.hi, "pas": r.pas, "choix": [list(c) for c in r.choix], "aide": r.aide,
