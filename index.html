@@ -228,7 +228,9 @@
     .card-tete { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
     .card-tete h3 { margin: 0; }
     .btn-fermer { flex: none; width: 34px; height: 34px; padding: 0; border-radius: 50%; background: var(--fill); color: var(--text2); font-size: 15px; }
-    .tabs { margin: 10px 0 0; }
+    .tabs { margin: 10px 0 0; gap: 4px; }
+    .tabs button { padding: 0 2px; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .journal-ligne { font-size: 13.5px; padding: 6px 0; line-height: 1.35; }
     .tabs button.actif { background: var(--blue); color: #fff; }
     .role-row { cursor: pointer; }
     .chev { flex: none; color: var(--text2); font-size: 14px; transition: transform .2s; }
@@ -294,7 +296,8 @@
   <div id="invite-modal" class="overlay">
     <div class="card glass">
       <h3>Inviter des joueurs</h3>
-      <img id="invite-qr" alt="QR code" style="display:none;width:100%;max-width:240px;margin:4px auto 10px;border-radius:18px;background:#fff;padding:8px;" />
+      <img id="invite-qr" alt="QR code" style="display:none;width:100%;max-width:240px;margin:4px auto 10px;border-radius:18px;background:#fff;padding:8px;image-rendering:pixelated;" />
+      <div id="invite-lien" style="display:none;font-size:12.5px;color:var(--text2);word-break:break-all;margin:0 0 12px;user-select:all;"></div>
       <div class="pill" id="invite-code" style="display:inline-block;margin-bottom:16px;"></div>
       <div class="stack">
         <button class="btn-start" onclick="partagerLien()">Partager le lien</button>
@@ -341,7 +344,7 @@
   </div>
 
   <div id="admin-modal" class="overlay">
-    <div class="card glass" style="max-width:380px;">
+    <div class="card glass" style="max-width:430px;">
       <div class="card-haut">
         <div class="card-tete"><h3>Tableau de bord</h3><button class="btn-fermer" onclick="fermerModal('admin-modal')" aria-label="Fermer">✕</button></div>
         <div class="tabs">
@@ -552,6 +555,9 @@
       lienInvitation = d.lien || "";
       const img = $("invite-qr");
       if (d.qr) { img.src = d.qr; img.style.display = "block"; } else img.style.display = "none";
+      // si le QR n'a pas pu être généré, on affiche le lien en texte (à copier / partager)
+      $("invite-lien").style.display = d.qr ? "none" : "block";
+      $("invite-lien").textContent = d.qr ? "" : lienInvitation;
       $("invite-code").textContent = d.code || "";
       ouvrirModal("invite-modal");
     }
@@ -561,7 +567,9 @@
       catch (e) { if (e && e.name === "AbortError") return; }
       try { await navigator.clipboard.writeText(lienInvitation); afficherToast("Lien copié."); } catch (e) { afficherToast(lienInvitation); }
     }
-    function recentrer() { if (carteOK && dernierePos) map.setView([dernierePos.lat, dernierePos.lon], 16); }
+    // Zoom qui montre toute la zone de jeu (et se resserre quand la zone rétrécit)
+    function zoomJeu() { return cercleZone ? Math.max(14, Math.min(17, map.getBoundsZoom(cercleZone.getBounds()))) : 15; }
+    function recentrer() { if (carteOK && dernierePos) map.setView([dernierePos.lat, dernierePos.lon], zoomJeu()); }
     function reinitialiserPartie() { if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) envoyerAction({ action: "reset" }); }
     function abandonner() { if (confirm("Abandonner la partie ?")) envoyerAction({ action: "abandon" }); }
     function activerInterfaceAdmin(codePartie) {
@@ -1135,7 +1143,7 @@
       } else if (cercleProchaine) { map.removeLayer(cercleProchaine); cercleProchaine = null; }
 
       // Centrage initial sur la zone tant qu'on n'a pas de position (observateur, GPS pas encore prêt)
-      if (!centrageInitial && !c.position_personnelle) { map.setView([z.centre.lat, z.centre.lon], 16); centrageInitial = true; }
+      if (!centrageInitial && !c.position_personnelle) { map.setView([z.centre.lat, z.centre.lon], zoomJeu()); centrageInitial = true; }
 
       // Contre-révélation : positions approximatives des chasseurs (fugitifs uniquement)
       const reperes = new Set();
@@ -1152,7 +1160,7 @@
         if (!marqueurJoueur) {
           marqueurJoueur = L.marker([pos.lat, pos.lon], { icon: iconeMoi, zIndexOffset: 1000 }).addTo(map);
           cerclePrecision = L.circle([pos.lat, pos.lon], { radius: pos.precision_m || 10, color: "#0a84ff", weight: 1, fillOpacity: 0.1, interactive: false }).addTo(map);
-          map.setView([pos.lat, pos.lon], 16); centrageInitial = true;
+          map.setView([pos.lat, pos.lon], zoomJeu()); centrageInitial = true;
         } else {
           deplacer(marqueurJoueur, pos.lat, pos.lon);
           cerclePrecision.setLatLng([pos.lat, pos.lon]); cerclePrecision.setRadius(pos.precision_m || 10);
