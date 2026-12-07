@@ -55,7 +55,7 @@ class ConfigJeu:
     capture_age_position_max_sec: float = 30.0  # fraîcheur utilisée pour la trahison
 
     # --- Révélations ---
-    rayon_incertitude_revelation_m: float = 80.0     # rayon du cercle de révélation (la vraie position est dans ~75 % de ce rayon)
+    rayon_incertitude_revelation_m: float = 15.0     # rayon du cercle de révélation (la vraie position est dans ~75 % de ce rayon)
     max_revelations_par_fugitif: int = 3        # on n'envoie pas tout l'historique
 
     # --- Zone / GPS ---
@@ -197,6 +197,7 @@ REGLAGES_CACHES = frozenset({
     "duree_effet_evenement_sec", "capture_contact_sec", "delai_echec_capture_sec", "capture_precision_max_m",
     "portee_trahison_m", "rayon_revelation_trahison_m", "cooldown_trahison_min", "seuil_precision_gps_max_m",
     "fraicheur_gps_max_sec", "timeout_gps_inactif_sec", "delai_max_deconnexion_min", "vitesse_max_plausible_ms",
+    "mode_selection_centre",   # toujours « aléatoire »
 })
 
 
