@@ -515,6 +515,9 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                     else:
                         await reponse_info(websocket, info="Erreur : réservé à l'organisateur.", erreur=True)
 
+                elif action == "capturer":
+                    await reponse_info(websocket, info=partie.capturer(id_joueur))
+
                 elif action == "pret":
                     partie.basculer_pret(id_joueur)
 
