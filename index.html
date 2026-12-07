@@ -122,6 +122,7 @@
     .btn-capture { background: var(--purple); color: #fff; }
     .btn-reset { background: rgba(255,149,0,.18); color: var(--orange); }
     .btn-trahir { background: var(--indigo); color: #fff; }
+    .btn-capturer { background: var(--red); color: #fff; }
 
     /* ---------- Connexion ---------- */
     #login-modal {
@@ -249,6 +250,11 @@
     .journal-ligne .h { color: var(--text2); font-variant-numeric: tabular-nums; margin-right: 6px; }
     .stats-ligne { font-size: 12.5px; padding: 4px 0; border-top: .5px solid var(--sep); }
     .stats-ligne:first-child { border-top: none; }
+    /* Fenêtre Réglages : en-tête fixe, contenu qui défile (grande, pour tout voir) */
+    .overlay .card.card-admin { display: flex; flex-direction: column; padding: 0; max-width: 430px; height: min(92dvh, 760px); max-height: 92dvh; overflow: hidden; }
+    .card-admin .card-haut { position: static; margin: 0; padding: 16px 18px 8px; flex: none; -webkit-backdrop-filter: none; backdrop-filter: none; background: transparent; }
+    .admin-corps { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding: 4px 18px 18px; }
+    .card-admin .sticky-save { bottom: 0; margin: 12px -18px -18px; background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; border-top: .5px solid var(--sep); }
     /* ---------- Carte sombre (thème sombre, ou Auto si le téléphone est en mode sombre) ---------- */
     :root.sombre .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.75); }
     @media (prefers-color-scheme: dark) { :root:not(.clair) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.75); } }
@@ -332,7 +338,7 @@
         <h4>But</h4>
         <p>Les chasseurs capturent tous les fugitifs. Les fugitifs gagnent s'il en reste un libre à la fin du chrono.</p>
         <h4>Capture</h4>
-        <p>Un chasseur qui reste tout près d'un fugitif quelques secondes le capture. Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir ».</p>
+        <p id="aide-capture">Un chasseur qui trouve un fugitif tout près de lui le capture. Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir ».</p>
         <h4>Zone</h4>
         <p>Reste dans le cercle. Il rétrécit progressivement ; le prochain apparaît en pointillés. Dehors, tu as un court délai pour revenir.</p>
         <h4>Révélations</h4>
@@ -351,16 +357,17 @@
   </div>
 
   <div id="admin-modal" class="overlay">
-    <div class="card glass" style="max-width:430px;">
+    <div class="card glass card-admin">
       <div class="card-haut">
-        <div class="card-tete"><h3>Tableau de bord</h3><button class="btn-fermer" onclick="fermerModal('admin-modal')" aria-label="Fermer">✕</button></div>
+        <div class="card-tete"><h3>Réglages</h3><button class="btn-fermer" onclick="fermerModal('admin-modal')" aria-label="Fermer">✕</button></div>
         <div class="tabs">
           <button class="btn-center actif" data-t="joueurs" onclick="onglet('joueurs')">Joueurs</button>
-          <button class="btn-center" data-t="reglages" onclick="onglet('reglages')">Réglages</button>
+          <button class="btn-center" data-t="reglages" onclick="onglet('reglages')">Paramètres</button>
           <button class="btn-center" data-t="journal" onclick="onglet('journal')">Journal</button>
           <button class="btn-center" data-t="partie" onclick="onglet('partie')">Partie</button>
         </div>
       </div>
+      <div class="admin-corps" id="admin-corps">
       <div class="aide" id="onglet-joueurs"></div>
       <div class="aide" id="onglet-reglages" style="display:none;">
         <div class="groupe-titre" style="margin-top:2px;">Préréglages</div>
@@ -379,6 +386,7 @@
         <button id="btn-traces" class="btn-center" style="display:none;width:100%;" onclick="basculerTraces()">Traces</button>
         <div class="groupe-titre">Zone de danger</div>
         <button id="btn-reset" class="btn-reset" style="display:none;width:100%;" onclick="reinitialiserPartie()">Réinitialiser la partie</button>
+      </div>
       </div>
     </div>
   </div>
@@ -428,13 +436,14 @@
     <div class="actions-row" id="row-actions">
       <button id="btn-fin" class="btn-center" style="display:none;" onclick="ouvrirModal('fin-modal')">Résumé</button>
       <button id="btn-trahir" class="btn-trahir" style="display:none;" onclick="envoyerAction({action: 'trahir'})">Trahir</button>
+      <button id="btn-capturer" class="btn-capturer" style="display:none;" onclick="envoyerAction({action: 'capturer'})">Capturer</button>
     </div>
     <div class="actions-row">
       <button id="btn-pret" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'pret'})">Je suis prêt</button>
     </div>
     <div class="actions-row" id="row-admin">
       <button id="btn-pause" class="btn-reset" style="display:none;" onclick="envoyerAction({action: 'pause'})">Pause</button>
-      <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirDashboard()">Gérer</button>
+      <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirDashboard()">Réglages</button>
       <button id="btn-abandon" class="btn-center" style="display:none;" onclick="abandonner()">Abandon</button>
     </div>
   </div>
@@ -687,7 +696,7 @@
     // Affichage de l'état
     // ------------------------------------------------------------------
     const OBJECTIFS = {
-      chasseur: "Approche un fugitif pour le capturer automatiquement.",
+      chasseur: "Trouve un fugitif pour le capturer.",
       fugitif: "Reste libre et dans la zone jusqu'à la fin du chrono.",
       corrompu: "Traître secret : fais comme si de rien n'était et utilise « Trahir ».",
     };
@@ -722,7 +731,12 @@
     function onglet(n) {
       ["joueurs", "reglages", "journal", "partie"].forEach((x) => { $("onglet-" + x).style.display = x === n ? "block" : "none"; });
       document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("actif", b.dataset.t === n));
+      $("admin-corps").scrollTop = 0;
     }
+    // Tant qu'un doigt est sur la liste, on ne la reconstruit pas (sinon le défilement s'arrête)
+    let doigtSurAdmin = false;
+    $("admin-corps").addEventListener("touchstart", () => { doigtSurAdmin = true; }, { passive: true });
+    ["touchend", "touchcancel"].forEach((ev) => $("admin-corps").addEventListener(ev, () => { setTimeout(() => { doigtSurAdmin = false; }, 500); }, { passive: true }));
     // Toucher en dehors d'une fenêtre la ferme
     document.querySelectorAll(".overlay").forEach((o) => o.addEventListener("click", (e) => { if (e.target === o) fermerModal(o.id); }));
     function mini(texte, action, danger, confirmation) {
@@ -836,8 +850,8 @@
       if (schemaReglages) { if (!reglagesRemplis) remplirReglages(); else majEtatChamps(); }
       const salon = phaseCourante === "PREPARATION", fin = phaseCourante === "FIN";
       // Joueurs (on ne reconstruit que si quelque chose a changé : sinon les boutons bougent sous le doigt)
-      const sig = JSON.stringify([a.roster, a.equipes_manuelles, phaseCourante]);
-      if (sig !== signatures.joueurs) {
+      const sig = JSON.stringify([a.roster.map((j) => ({ ...j, precision_m: j.precision_m === null ? null : Math.round(j.precision_m / 10) })), a.equipes_manuelles, phaseCourante]);
+      if (sig !== signatures.joueurs && !doigtSurAdmin) {
         signatures.joueurs = sig;
         const blocs = a.roster.map((j) => {
           const bloc = document.createElement("div"); bloc.className = "roster-bloc";
@@ -864,12 +878,15 @@
           if (info.textContent) blocs.push(info);
           if (a.equipes_manuelles) { const r = document.createElement("div"); r.className = "mini-row"; r.appendChild(mini("Revenir au tirage au sort", { action: "tirage" }, false)); blocs.push(r); }
         }
+        const stP = $("admin-corps").scrollTop;
         $("onglet-joueurs").replaceChildren(...blocs);
+        $("admin-corps").scrollTop = stP;
       }
       // Journal
       const sj = JSON.stringify(a.journal.map((e) => e.ts + e.txt));
-      if (sj !== signatures.journal) {
+      if (sj !== signatures.journal && !doigtSurAdmin) {
         signatures.journal = sj;
+        const stJ = $("admin-corps").scrollTop;
         $("onglet-journal").replaceChildren(...a.journal.slice().reverse().map((e) => {
           const l = document.createElement("div"); l.className = "journal-ligne";
           const h = document.createElement("span"); h.className = "h"; h.textContent = new Date(e.ts * 1000).toLocaleTimeString("fr-FR");
@@ -877,6 +894,7 @@
           l.append(h, t); return l;
         }));
         if (!a.journal.length) $("onglet-journal").textContent = "Rien pour l'instant.";
+        $("admin-corps").scrollTop = stJ;
       }
       $("btn-traces").style.display = a.peut_traces ? "block" : "none";
       if (carteOK) majObservateur(a.positions);
@@ -1108,6 +1126,18 @@
         btnTrahir.innerText = att > 0 ? `Trahir (${att}s)` : "Trahir";
         btnTrahir.disabled = att > 0;
       }
+      const btnCap = $("btn-capturer");
+      const peutCapturer = bas.mon_role === "chasseur" && phase === "CHASSE" && joueurActif && bas.capture_mode === "bouton";
+      btnCap.style.display = peutCapturer ? "block" : "none";
+      if (peutCapturer) {
+        const w = bas.capture_attente_sec || 0;
+        btnCap.innerText = w > 0 ? `Capturer (${w}s)` : "Capturer";
+        btnCap.disabled = w > 0;
+      }
+      $("aide-capture").textContent = (bas.capture_mode === "auto"
+        ? "Un chasseur qui reste tout près d'un fugitif quelques secondes le capture automatiquement."
+        : "Un chasseur qui trouve un fugitif tout près de lui appuie sur « Capturer ».")
+        + " Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir ».";
 
       // Salon (visible de tous avant le lancement)
       const salon = $("salon");
