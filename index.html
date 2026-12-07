@@ -252,6 +252,13 @@
     /* ---------- Carte sombre (thème sombre, ou Auto si le téléphone est en mode sombre) ---------- */
     :root.sombre .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.75); }
     @media (prefers-color-scheme: dark) { :root:not(.clair) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.75); } }
+    /* ---------- Flèche vers la zone + équipiers ---------- */
+    #fleche-zone { position: fixed; z-index: 450; left: 50%; transform: translateX(-50%); top: calc(var(--top-h, 60px) + 18px + env(safe-area-inset-top)); display: none; align-items: center; gap: 8px; padding: 8px 16px 8px 12px; border-radius: 999px; background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px); box-shadow: var(--shadow); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+    #fleche-zone svg { width: 22px; height: 22px; fill: currentColor; transition: transform .35s ease; }
+    #fleche-zone.dehors { color: var(--red); }
+    #fleche-zone.proche { color: var(--orange); }
+    .leaflet-tooltip.nom-equipe { background: transparent; border: none; box-shadow: none; padding: 0; color: var(--text); font-size: 11px; font-weight: 700; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 5px var(--bg); }
+    .leaflet-tooltip-top.nom-equipe::before { display: none; }
     /* ---------- Style épuré façon iOS ---------- */
     body { letter-spacing: -.011em; }
     #top-bar { border-radius: 28px; padding: 12px 18px; align-items: center; }
@@ -391,6 +398,8 @@
     <div id="zone-alerte"></div>
   </div>
 
+  <div id="fleche-zone"><svg id="fleche-svg" viewBox="0 0 24 24"><path d="M12 2 L20 21 L12 16.5 L4 21 Z"/></svg><span id="fleche-dist"></span></div>
+
   <div id="salon" class="salon glass" style="display:none;">
     <div class="salon-scroll">
       <div class="salon-head">
@@ -461,6 +470,8 @@
     let cercleZone = null, cercleProchaine = null, marqueurJoueur = null, cerclePrecision = null, dernierePos = null;
     const cerclesRev = new Map();   // id révélation -> cercle
     const marqueursAllies = new Map(); // nom -> marqueur
+    const marqueursEquipe = new Map();   // équipiers visibles : nom -> point
+    let revMin = 5;                      // intervalle des révélations (min), pour estomper les cercles
     const marqueursObs = new Map();    // observateur : nom -> point
     const cerclesReperes = new Map();  // contre-révélation : id -> cercle
     let traceCouches = [], dernierAdmin = null, centrageInitial = false, phaseCourante = "";
@@ -1015,6 +1026,20 @@
       joueurs.forEach((j) => { pidsVus.add(j.pid); if (j.pret) pretsVus.add(j.pid); else pretsVus.delete(j.pid); });
     }
 
+    // Flèche vers le centre de la zone quand on est dehors ou près du bord (carte orientée nord : la flèche suit la carte)
+    function cap(lat1, lon1, lat2, lon2) {
+      const r = Math.PI / 180, dl = (lon2 - lon1) * r;
+      const y = Math.sin(dl) * Math.cos(lat2 * r), x = Math.cos(lat1 * r) * Math.sin(lat2 * r) - Math.sin(lat1 * r) * Math.cos(lat2 * r) * Math.cos(dl);
+      return (Math.atan2(y, x) / r + 360) % 360;
+    }
+    function majFleche(data, bas) {
+      const f = $("fleche-zone"), pos = data.centre_carte.position_personnelle, z = data.centre_carte.zone_jeu, d = bas.distance_bord_zone_m;
+      if (bas.observateur || !pos || d === null || d === undefined || d > 40) { f.style.display = "none"; return; }
+      f.style.display = "flex"; f.className = d < 0 ? "dehors" : "proche";
+      $("fleche-svg").style.transform = `rotate(${cap(pos.lat, pos.lon, z.centre.lat, z.centre.lon).toFixed(0)}deg)`;
+      $("fleche-dist").textContent = Math.abs(d) + " m";
+    }
+
     function afficherEtat(data) {
       const haut = data.haut_ecran, bas = data.bas_ecran, phase = haut.phase_code;
       const actif = haut.phase_active_code;
@@ -1049,6 +1074,7 @@
       $("btn-fin").style.display = phase === "FIN" ? "block" : "none";
       $("role-row").style.display = (bas.mon_role || bas.observateur) ? "flex" : "none";
       const rg = data.reglages;
+      if (rg && rg.revelation_min) revMin = rg.revelation_min;
       if (rg && rg.avance_min !== undefined) $("aide-reglages").textContent = `Avance ${rg.avance_min} min · chasse ${rg.chasse_min} min · zone ${rg.diametre_m} m · ${rg.proportion_pct} % de chasseurs · révélation GPS toutes les ${rg.revelation_min} min (cercle de ${rg.rayon_revelation_m} m)${rg.evenements ? " · événements aléatoires" : ""}.`;
 
       // GPS
@@ -1126,6 +1152,7 @@
       }
 
       document.querySelectorAll(".actions-row").forEach((r) => { r.style.display = [...r.children].some((c) => c.style.display !== "none") ? "flex" : "none"; });
+      majFleche(data, bas);
       if (carteOK) majCarte(data.centre_carte);
     }
 
@@ -1173,7 +1200,9 @@
       const vus = new Set();
       (c.positions_revelees_equipe || []).forEach((rev) => {
         vus.add(rev.id);
-        const style = { color: rev.est_ancienne ? "#8e8e93" : ROUGE, fillOpacity: rev.est_ancienne ? 0.1 : 0.3 };
+        // plus le cercle est vieux, plus il s'efface (durée de vie visuelle = 2 intervalles de révélation)
+        const k = Math.max(0, Math.min(1, 1 - rev.age_s / Math.max(120, 2 * revMin * 60)));
+        const style = { color: ROUGE, opacity: 0.18 + 0.82 * k, weight: 1 + 2 * k, fillOpacity: 0.03 + 0.27 * k };
         const lib = `${rev.nom_fugitif} — ${rev.origine === "trahison" ? "signalé par un corrompu" : (rev.est_ancienne ? "ancienne" : "récente")} (il y a ${Math.floor(rev.age_s / 60)} min)`;
         let cer = cerclesRev.get(rev.id);
         if (!cer) {
@@ -1193,6 +1222,21 @@
         else deplacer(m, a.lat, a.lon);
       });
       for (const [nom, m] of marqueursAllies) if (!noms.has(nom)) { map.removeLayer(m); marqueursAllies.delete(nom); }
+
+      // Équipiers : chasseurs voient les chasseurs, fugitifs les fugitifs, un corrompu voit tout le monde
+      const couleursRole = { chasseur: ROUGE, fugitif: "#0a84ff", corrompu: "#af52de" };
+      const vusEq = new Set();
+      (c.equipiers || []).forEach((e) => {
+        vusEq.add(e.nom);
+        const style = { radius: e.duo ? 9 : 7, color: e.duo ? "#ffcc00" : "#fff", weight: e.duo ? 3 : 2, fillColor: couleursRole[e.role] || "#8e8e93", fillOpacity: 1 };
+        let m = marqueursEquipe.get(e.nom);
+        if (!m) {
+          m = L.circleMarker([e.lat, e.lon], style).addTo(map);
+          m.bindTooltip(noeudTexte(e.nom), { permanent: true, direction: "top", offset: [0, -8], className: "nom-equipe" });
+          marqueursEquipe.set(e.nom, m);
+        } else { deplacer(m, e.lat, e.lon); m.setStyle(style); }
+      });
+      for (const [nom, m] of marqueursEquipe) if (!vusEq.has(nom)) { map.removeLayer(m); marqueursEquipe.delete(nom); }
     }
 
     // ------------------------------------------------------------------
