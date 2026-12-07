@@ -1954,6 +1954,29 @@ class PartieManhunt:
             ]
 
         # Chasseur : « contact en cours » (compte à rebours avant capture d'un fugitif tout proche)
+        # Équipiers visibles sur la carte : chasseur -> chasseurs ; fugitif -> fugitifs (un corrompu y apparaît comme un fugitif) ;
+        # corrompu -> tout le monde (les autres corrompus sont déjà affichés avec les alliés)
+        equipiers = []
+        if self.phase in (PhaseJeu.AVANCE_FUGITIFS, PhaseJeu.CHASSE, PhaseJeu.EN_PAUSE) and joueur.est_actif and joueur.role is not None:
+            for e in self.joueurs.values():
+                if e.id_joueur == id_joueur or not e.est_actif or e.role is None or e.position_reelle is None:
+                    continue
+                if not self._position_fraiche(e, now, cfg.fraicheur_gps_max_sec):
+                    continue
+                if joueur.corrompu:
+                    if e.corrompu:
+                        continue
+                    role_vu = e.role.value
+                elif joueur.role == Role.CHASSEUR:
+                    if e.role != Role.CHASSEUR:
+                        continue
+                    role_vu = "chasseur"
+                else:
+                    if e.role != Role.FUGITIF:
+                        continue
+                    role_vu = "fugitif"
+                equipiers.append({"nom": e.nom, **self._c(e.position_reelle), "role": role_vu, "duo": e.id_joueur == joueur.partenaire})
+
         capture_en_cours = None
         if joueur.role == Role.CHASSEUR and joueur.est_actif and joueur.position_reelle is not None and self._contacts:
             restes = [
@@ -2020,6 +2043,7 @@ class PartieManhunt:
                 },
                 "prochaine_zone": prochaine_zone,
                 "corrompus_allies": allies_corrompus,
+                "equipiers": equipiers,
                 "positions_revelees_equipe": revelees,
                 "chasseurs_reperes": chasseurs_reperes,
             },
