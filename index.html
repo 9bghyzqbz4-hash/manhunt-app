@@ -802,6 +802,7 @@
         noeuds.push(bloc);
       });
       zone.replaceChildren(...noeuds);
+      if (champsReglages.chasse_min) champsReglages.chasse_min.input.addEventListener("input", syncDureeDepuisChamps);
       majEtatChamps();
     }
     // Verrouille / déverrouille selon la phase (sans toucher aux valeurs que l'organisateur est en train de saisir)
@@ -864,12 +865,16 @@
       afficherDuree(r.chasse_min, r.avance_min, r.diametre_m);
     }
     $("duree-slider").addEventListener("input", (e) => appliquerDuree(parseInt(e.target.value, 10)));
-    function appliquerPreset(p) {
-      Object.entries(p.valeurs).forEach(([cle, v]) => mettreValeur(cle, v));
-      afficherToast(`Préréglage « ${p.nom} » rempli. Touche Enregistrer pour l'appliquer.`);
+    // Remet le curseur d'accord avec la valeur du champ « Durée de la chasse » (après « Par défaut » ou une saisie à la main)
+    function syncDureeDepuisChamps() {
+      const ch = champsReglages.chasse_min;
+      if (!ch) return;
+      const m = parseFloat(ch.input.value);
+      if (Number.isFinite(m)) syncDuree({ chasse_min: m });
     }
     function reglagesParDefaut() {
       Object.entries(champsReglages).forEach(([cle, { c }]) => mettreValeur(cle, c.defaut));
+      syncDureeDepuisChamps();
       afficherToast("Valeurs par défaut remplies. Touche Enregistrer pour les appliquer.");
     }
     function envoyerReglages() {
