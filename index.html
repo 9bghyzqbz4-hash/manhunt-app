@@ -76,7 +76,7 @@
     #timer.fin { color: var(--text2); }
     .top-info { text-align: right; min-width: 0; flex: 1; }
     #phase { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #next-event { font-size: 12px; color: var(--text2); margin-top: 2px; }
+    #next-event { flex: 1; min-width: 0; padding: 0 4px; text-align: right; font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--text2); white-space: pre-line; }
     #btn-aide { flex: none; width: 36px; height: 36px; border-radius: 50%; padding: 0; font-size: 17px; background: var(--fill); color: var(--blue); }
     #conn-banner { display: none; align-self: center; border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 700; color: #fff; background: var(--orange); box-shadow: var(--shadow); }
     #zone-alerte {
@@ -1146,7 +1146,7 @@
       $("timer").innerText = `${min}:${sec}`;
       $("timer").className = phase === "EN_PAUSE" ? "pause" : (phase === "FIN" ? "fin" : "");
       $("phase").innerText = haut.etat_partie;
-      $("next-event").innerText = haut.prochain_evenement;
+      $("next-event").textContent = (haut.prochain_evenement || "").split(" · ").join("\n");   // une info par ligne
 
       // Rôle + objectif
       const role = bas.mon_role;
@@ -1165,7 +1165,7 @@
       const salonOuvert = phase === "PREPARATION";
       $("fugitifs").style.display = salonOuvert ? "none" : "";
       $("timer").style.display = salonOuvert ? "none" : "";
-      $("next-event").style.display = "none";
+      $("next-event").style.display = (!salonOuvert && ["AVANCE_FUGITIFS", "CHASSE"].includes(actif) && phase !== "EN_PAUSE") ? "block" : "none";
       $("phase").style.display = salonOuvert ? "none" : "";
       $("top-bar").classList.toggle("en-salon", salonOuvert);
       $("btn-fin").style.display = phase === "FIN" ? "block" : "none";
