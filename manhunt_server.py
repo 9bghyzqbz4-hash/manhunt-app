@@ -55,7 +55,7 @@ class ConfigJeu:
     capture_age_position_max_sec: float = 30.0  # fraîcheur utilisée pour la trahison
 
     # --- Révélations ---
-    rayon_incertitude_revelation_m: float = 15.0     # rayon du cercle de révélation (la vraie position est dans ~75 % de ce rayon)
+    rayon_incertitude_revelation_m: float = 25.0     # rayon du cercle de révélation (la vraie position est dans ~75 % de ce rayon)
     max_revelations_par_fugitif: int = 3        # on n'envoie pas tout l'historique
 
     # --- Zone / GPS ---
@@ -182,13 +182,6 @@ REGLAGES_PAR_CLE: Dict[str, Reglage] = {r.cle: r for r in REGLAGES}
 # Ce que tous les joueurs voient du salon (le reste n'est visible que de l'organisateur)
 REGLAGES_PUBLICS = ("avance_min", "chasse_min", "diametre_m", "proportion_pct", "revelation_min", "rayon_revelation_m", "evenements")
 
-PRESETS_REGLAGES = (
-    {"nom": "Rapide (30 min)", "valeurs": {"avance_min": 3, "chasse_min": 30, "diametre_m": 500, "revelation_min": 3, "duree_reduction_min": 3}},
-    {"nom": "Standard (1 h)", "valeurs": {"avance_min": 5, "chasse_min": 60, "diametre_m": 800, "revelation_min": 5, "duree_reduction_min": 5}},
-    {"nom": "Longue (1 h 30)", "valeurs": {"avance_min": 10, "chasse_min": 90, "diametre_m": 1500, "revelation_min": 7, "duree_reduction_min": 8}},
-)
-
-
 # Réglages gardés dans le moteur (leur valeur par défaut s'applique, et le serveur les valide toujours)
 # mais NON affichés à l'organisateur : fixes ou trop techniques. Pour en réafficher un, il suffit de le retirer d'ici.
 REGLAGES_CACHES = frozenset({
@@ -230,7 +223,7 @@ def _schema_reglages() -> dict:
             "lo": r.lo, "hi": r.hi, "pas": r.pas, "choix": [list(c) for c in r.choix], "aide": r.aide,
             "defaut": _afficher(r, getattr(defaut, r.attr)),
         })
-    return {"champs": champs, "presets": list(PRESETS_REGLAGES)}
+    return {"champs": champs}
 
 
 SCHEMA_REGLAGES = _schema_reglages()
@@ -1610,8 +1603,8 @@ class PartieManhunt:
         return unites
 
     def _nettoyer_duos(self):
-        self._annuler_decompte()
         """Cohérence : un duo doit être réciproque, et une invitation ne vise que des joueurs libres présents."""
+        self._annuler_decompte()
         for jid, j in self.joueurs.items():
             if j.partenaire and (j.partenaire not in self.joueurs or self.joueurs[j.partenaire].partenaire != jid):
                 j.partenaire = None
