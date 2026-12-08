@@ -284,7 +284,6 @@
     #timer.pause { color: var(--orange); }
     #phase { font-size: 12.5px; font-weight: 500; color: var(--text2); margin-top: 4px; text-align: left; }
     #top-bar.en-salon { display: none; }   /* dans le salon : le « ? » est dans l'en-tête du salon */
-    .salon-droite { display: flex; align-items: center; gap: 8px; flex: none; }
     .btn-aide-bis { flex: none; width: 38px; height: 38px; padding: 0; border-radius: 50%; font-size: 16px; font-weight: 600; background: var(--fill); color: var(--blue); }
     #btn-aide { width: 38px; height: 38px; font-size: 16px; font-weight: 600; }
     #bottom-bar { border-radius: 30px; padding: 14px 16px; gap: 12px; }
@@ -430,10 +429,8 @@
     <div class="salon-scroll">
       <div class="salon-head">
         <div class="salon-titre">Salon</div>
-        <div class="salon-droite">
-          <button id="btn-aide-salon" class="btn-aide-bis" onclick="ouvrirModal('aide-modal')" aria-label="Aide">?</button>
-          <div id="salon-code" class="pill" style="display:none;cursor:pointer;" onclick="ouvrirInvitation()"></div>
-        </div>
+        <div id="salon-code" class="pill" style="display:none;cursor:pointer;" onclick="ouvrirInvitation()"></div>
+        <button id="btn-aide-salon" class="btn-aide-bis" onclick="ouvrirModal('aide-modal')" aria-label="Aide">?</button>
       </div>
       <div class="prog">
         <div class="prog-txt"><span>Prêts</span><b id="prog-n">0/0</b></div>
