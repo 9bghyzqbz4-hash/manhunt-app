@@ -381,7 +381,7 @@
       <div class="aide" id="onglet-reglages" style="display:none;">
         <div class="groupe-titre" style="margin-top:2px;">Longueur de la partie</div>
         <div class="duree-bloc">
-          <div class="duree-tete"><b id="duree-valeur">Chasse 1 h</b><span id="duree-detail"></span></div>
+          <div class="duree-tete"><b id="duree-valeur">Chasse 1 h</b></div>
           <input type="range" id="duree-slider" min="15" max="180" step="5" value="60" aria-label="Durée de la chasse" />
           <div class="duree-bornes"><span>15 min</span><span>3 h</span></div>
           <div class="champ-aide" id="duree-note" style="padding-top:6px;"></div>
@@ -853,7 +853,6 @@
     }
     function afficherDuree(chasse, avance, diam) {
       $("duree-valeur").textContent = "Chasse " + formatMin(chasse);
-      $("duree-detail").textContent = `+ ${formatMin(avance)} d'avance · zone ${diam} m`;
     }
     function appliquerDuree(m) {
       const v = reglagesPourDuree(m);
