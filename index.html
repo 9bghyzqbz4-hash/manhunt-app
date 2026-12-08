@@ -144,6 +144,8 @@
     .toast { background: var(--glass); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: var(--shadow); border-radius: 18px; padding: 12px 16px; font-size: 14px; font-weight: 500; animation: entre .25s ease; }
     .toast.critique { background: rgba(255,59,48,.94); color: #fff; font-weight: 700; }
     @keyframes entre { from { transform: translateY(-12px); opacity: 0; } }
+    /* Les notifications se balaient vers le haut du doigt, une par une */
+    .toast { pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; }
 
     /* ---------- Fenêtres ---------- */
     .overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; padding: 24px; background: rgba(0,0,0,.4); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
@@ -542,6 +544,30 @@
       vibrationsActives = !vibrationsActives; localStorage.setItem("manhunt_vibr", vibrationsActives ? "1" : "0");
       $("btn-vibr").innerText = "Vibrations : " + (vibrationsActives ? "oui" : "non"); vibrer("zone");
     }
+    // Balayer une notification vers le haut la fait disparaître (sinon elle repart toute seule)
+    function rendreGlissable(el) {
+      let y0 = null, dy = 0;
+      el.addEventListener("pointerdown", (e) => {
+        y0 = e.clientY; dy = 0; el.style.transition = "none";
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (y0 === null) return;
+        dy = Math.min(0, e.clientY - y0);   // uniquement vers le haut
+        el.style.transform = `translateY(${dy}px)`;
+        el.style.opacity = String(Math.max(0.25, 1 + dy / 140));
+      });
+      const fin = () => {
+        if (y0 === null) return;
+        const parti = dy < -35;
+        y0 = null;
+        el.style.transition = "transform .2s ease, opacity .2s ease";
+        if (parti) { el.style.transform = "translateY(-140%)"; el.style.opacity = "0"; setTimeout(() => el.remove(), 200); }
+        else { el.style.transform = ""; el.style.opacity = ""; }
+      };
+      el.addEventListener("pointerup", fin);
+      el.addEventListener("pointercancel", fin);
+    }
     function afficherToast(message, critique = false, vib = null) {
       const conteneur = $("toasts");
       while (conteneur.children.length >= 4) conteneur.firstChild.remove();
@@ -549,6 +575,7 @@
       el.className = "toast" + (critique ? " critique" : "");
       el.textContent = message;
       conteneur.appendChild(el);
+      rendreGlissable(el);
       if (vib) vibrer(vib); else if (critique) vibrer();
       setTimeout(() => el.remove(), critique ? 8000 : 3500);
     }
