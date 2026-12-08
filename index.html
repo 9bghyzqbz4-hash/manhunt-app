@@ -170,9 +170,9 @@
     .champ input[type=checkbox] { width: 22px; height: 22px; flex: none; }
     .champ select { max-width: 160px; padding: 8px; border-radius: 10px; border: .5px solid var(--sep); background: var(--card); color: var(--text); font: inherit; font-size: 13px; }
     /* ---------- Salon ---------- */
-    .salon { position: fixed; z-index: 400; left: 10px; right: 10px; top: calc(var(--top-h, 60px) + 16px + env(safe-area-inset-top)); bottom: calc(var(--bottom-h) + 4px); border-radius: 28px; overflow: hidden; flex-direction: column; }
+    .salon { position: fixed; z-index: 400; left: 10px; right: 10px; top: calc(var(--top-h, 0px) + 10px + env(safe-area-inset-top)); bottom: calc(var(--bottom-h) + 4px); border-radius: 28px; overflow: hidden; flex-direction: column; }
     .salon-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding: 18px 16px 20px; }
-    .salon-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .salon-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
     .salon-titre { font-size: 30px; font-weight: 800; letter-spacing: -.8px; line-height: 1.05; }
     .salon-sous { font-size: 13px; color: var(--text2); margin-top: 2px; }
     .pill { padding: 7px 13px; border-radius: 999px; background: var(--fill); font-weight: 800; font-size: 14px; letter-spacing: 2px; font-variant-numeric: tabular-nums; }
@@ -283,8 +283,9 @@
     #timer { display: block; font-size: 34px; font-weight: 600; letter-spacing: -1.2px; line-height: 1; color: var(--text); }
     #timer.pause { color: var(--orange); }
     #phase { font-size: 12.5px; font-weight: 500; color: var(--text2); margin-top: 4px; text-align: left; }
-    #top-bar.en-salon { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0; justify-content: flex-end; }
-    #top-bar.en-salon #btn-aide { background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+    #top-bar.en-salon { display: none; }   /* dans le salon : le « ? » est dans l'en-tête du salon */
+    .salon-droite { display: flex; align-items: center; gap: 8px; flex: none; }
+    .btn-aide-bis { flex: none; width: 38px; height: 38px; padding: 0; border-radius: 50%; font-size: 16px; font-weight: 600; background: var(--fill); color: var(--blue); }
     #btn-aide { width: 38px; height: 38px; font-size: 16px; font-weight: 600; }
     #bottom-bar { border-radius: 30px; padding: 14px 16px; gap: 12px; }
     #role-chip { font-size: 12px; font-weight: 600; padding: 4px 12px; letter-spacing: .3px; }
@@ -429,7 +430,10 @@
     <div class="salon-scroll">
       <div class="salon-head">
         <div class="salon-titre">Salon</div>
-        <div id="salon-code" class="pill" style="display:none;cursor:pointer;" onclick="ouvrirInvitation()"></div>
+        <div class="salon-droite">
+          <button id="btn-aide-salon" class="btn-aide-bis" onclick="ouvrirModal('aide-modal')" aria-label="Aide">?</button>
+          <div id="salon-code" class="pill" style="display:none;cursor:pointer;" onclick="ouvrirInvitation()"></div>
+        </div>
       </div>
       <div class="prog">
         <div class="prog-txt"><span>Prêts</span><b id="prog-n">0/0</b></div>
