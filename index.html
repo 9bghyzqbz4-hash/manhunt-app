@@ -1144,7 +1144,7 @@
       $("role-row").style.display = (bas.mon_role || bas.observateur) ? "flex" : "none";
       const rg = data.reglages;
       if (rg && rg.revelation_min) revMin = rg.revelation_min;
-      if (rg && rg.avance_min !== undefined) $("aide-reglages").textContent = `Avance ${rg.avance_min} min · chasse ${rg.chasse_min} min · zone ${rg.diametre_m} m · ${rg.proportion_pct} % de chasseurs · révélation GPS toutes les ${rg.revelation_min} min (cercle de ${rg.rayon_revelation_m} m)${rg.evenements ? " · événements aléatoires" : ""}.`;
+      if (rg && rg.avance_min !== undefined) $("aide-reglages").textContent = `Avance ${rg.avance_min} min · chasse ${rg.chasse_min} min · zone ${rg.diametre_m} m · ${rg.proportion_pct} % de chasseurs · révélation GPS toutes les ${rg.revelation_min} min${rg.evenements ? " · événements aléatoires" : ""}.`;
 
       // GPS
       const g = bas.gps || { etat: "attente" };
