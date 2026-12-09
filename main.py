@@ -617,3 +617,4 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
         if srv.connexions.get(id_joueur) is websocket:
             srv.connexions.pop(id_joueur, None)
             srv.partie.gerer_deconnexion(id_joueur)
+            
