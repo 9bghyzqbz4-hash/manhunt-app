@@ -491,6 +491,7 @@ class PartieManhunt:
         self.gagnant: Optional[str] = None
         self.motif_fin: Optional[str] = None
         self.stats_fin: Optional[List[dict]] = None
+        self.traces_fin: Optional[dict] = None     # trajets figés à la fin, pour ceux qui lisent encore leur résumé
 
         self.journal: Deque[dict] = deque(maxlen=300)
         self.exclus: set = set()
@@ -643,7 +644,7 @@ class PartieManhunt:
         if any(j.nom.lower() == nom.lower() for j in self.joueurs.values()):
             raise ValueError("Ce pseudo est déjà pris.")
 
-        self.joueurs[id_joueur] = Joueur(id_joueur=id_joueur, nom=nom, consentement_gps=True)
+        self.joueurs[id_joueur] = Joueur(id_joueur=id_joueur, nom=nom, consentement_gps=True, retour_demande=True)
         if self.organisateur_id is None:
             self.organisateur_id = id_joueur
         self._journal(f"{nom} a rejoint le salon.")
@@ -763,25 +764,31 @@ class PartieManhunt:
         return "Partie terminée."
 
     def demander_retour_salon(self, id_joueur: str) -> str:
-        """Fin de partie : un joueur retourne au salon pour son compte. Il attend l'organisateur : le « prêt » ne s'ouvre
-        qu'une fois l'organisateur revenu (retour_salon). Si c'est l'organisateur qui appuie, tout le monde revient."""
-        if self.phase != PhaseJeu.FIN:
+        """Fin de partie : chaque joueur retourne au salon pour son compte, quand il le décide. Tant que l'organisateur n'est pas
+        revenu, il attend (« prêt » fermé) ; une fois l'organisateur revenu, le « prêt » s'ouvre pour ceux qui sont au salon.
+        Si c'est l'organisateur qui appuie, il rouvre le salon (retour_salon) sans embarquer les autres."""
+        if self.stats_fin is None or self.phase not in (PhaseJeu.FIN, PhaseJeu.PREPARATION):
             raise RuntimeError("Le retour au salon n'est possible qu'une fois la partie terminée.")
         if id_joueur not in self.joueurs:
             raise ValueError("Joueur inconnu.")
-        if id_joueur == self.organisateur_id:
+        if id_joueur == self.organisateur_id and self.phase == PhaseJeu.FIN:
             return self.retour_salon(id_joueur)
         self.joueurs[id_joueur].retour_demande = True
-        return "Tu es au salon. En attente de l'organisateur."
+        return "Tu es au salon. En attente de l'organisateur." if self.phase == PhaseJeu.FIN else "Tu es au salon."
+
+    def _lit_resume(self, j: Joueur) -> bool:
+        """Après la fin d'une partie, tant qu'un joueur n'est pas revenu au salon, il garde son écran de fin."""
+        return self.stats_fin is not None and not j.retour_demande
 
     def retour_salon(self, id_demandeur: str) -> str:
-        """Après la fin d'une partie : tout le monde revient dans le salon (mêmes pseudos, même code, mêmes réglages,
-        duos gardés). Rôles, positions, « prêt » et scores repartent de zéro."""
+        """L'organisateur rouvre le salon après la fin d'une partie (mêmes pseudos, même code, mêmes réglages, duos gardés).
+        Les joueurs ne sont PAS embarqués : chacun y retourne quand il appuie sur « Retour au salon » (demander_retour_salon).
+        Rôles, positions, « prêt » et scores repartent de zéro ; le résumé de la partie reste lisible jusqu'au prochain départ."""
         self._exiger_organisateur(id_demandeur)
         if self.phase != PhaseJeu.FIN:
             raise RuntimeError("Le retour au salon n'est possible qu'une fois la partie terminée.")
         for j in self.joueurs.values():
-            j.role, j.corrompu, j.pret, j.retour_demande = None, False, False, False
+            j.role, j.corrompu, j.pret = None, False, False
             j.statut, j.statut_avant_deconnexion, j.deconnecte_depuis_ts = StatutJoueur.EN_ATTENTE, None, None
             j.position_reelle, j.position_ts, j.precision_gps_m, j.signature_dernier_fix = None, 0.0, 999.0, None
             j.mesures_hors_zone_consecutives, j.debut_sortie_ts, j.debut_avertissement_ts = 0, None, None
@@ -798,14 +805,16 @@ class PartieManhunt:
         self.debut_avance_ts = self.debut_chasse_ts = self.debut_pause_ts = self.debut_partie_ts = None
         self.temps_pause_cumule, self._dernier_tick_ts = 0.0, None
         self.revelations_effectuees, self.paliers_zone_appliques, self.flags_notifications = 0, 0, {}
-        self.gagnant = self.motif_fin = self.stats_fin = None
         self.prochain_evenement_sec, self.chasseurs_reperes, self.nb_evenements = None, [], 0
         self.lancement_auto_ts = self.blocage_lancement = None
         self.invitations_duo = {}
         self.equipes_manuelles = False
         self.chasseurs_choisis.clear()
-        self._journal("Retour au salon.")
-        self._notifier_tous("Retour au salon : mettez-vous prêts pour relancer une partie.", critique=True)
+        self.joueurs[id_demandeur].retour_demande = True
+        self._journal("L'organisateur est revenu au salon.")
+        for j in self.joueurs.values():   # seulement ceux qui sont déjà au salon
+            if j.retour_demande and j.id_joueur != id_demandeur:
+                self._notifier_joueur(j, "L'organisateur est de retour : tu peux te mettre prêt.", critique=True)
         return "Retour au salon."
 
     # ------------------------------------------------------------------ lancement & GPS
@@ -921,6 +930,7 @@ class PartieManhunt:
             self.joueurs[jid].statut = StatutJoueur.EN_JEU
 
         self.phase = PhaseJeu.AVANCE_FUGITIFS
+        self.gagnant = self.motif_fin = self.stats_fin = self.traces_fin = None
         self.debut_avance_ts = now
         self.debut_partie_ts = now
         self._dernier_tick_ts = now
@@ -1460,6 +1470,9 @@ class PartieManhunt:
         self.gagnant = vainqueur
         self.motif_fin = motif
         self._calculer_stats_fin()
+        self.traces_fin = self._traces()
+        for j in self.joueurs.values():
+            j.retour_demande = False
         self._journal(f"Fin de partie — {vainqueur} : {motif}")
         corrompus = [j.nom for j in self.joueurs.values() if j.corrompu]
         revelation = f" Corrompu(s) : {', '.join(corrompus)}." if corrompus else ""
@@ -1542,6 +1555,8 @@ class PartieManhunt:
         j = self.joueurs.get(id_joueur)
         if not j:
             raise ValueError("Joueur inconnu.")
+        if self._lit_resume(j):
+            raise RuntimeError("Retourne d'abord au salon.")
         j.pret = not j.pret
         return j.pret
 
@@ -1958,9 +1973,9 @@ class PartieManhunt:
         """Une fois la partie terminée, tout le monde peut revoir les parcours (plus rien n'est secret)."""
         if id_joueur not in self.joueurs:
             raise PermissionError("Joueur inconnu.")
-        if self.phase != PhaseJeu.FIN:
+        if self.traces_fin is None:
             raise RuntimeError("Les trajets sont visibles à la fin de la partie.")
-        return self._traces()
+        return self.traces_fin
 
     def _traces(self) -> dict:
         res = {}
@@ -1990,7 +2005,7 @@ class PartieManhunt:
                 "organisateur": jid == self.organisateur_id, "observateur": self._est_observateur(jid),
                 "duo_avec": self.joueurs[j.partenaire].id_public if j.partenaire in self.joueurs else None,
                 "moi": jid == id_viewer,
-                "au_salon": j.retour_demande,
+                "lit_resume": self._lit_resume(j),
             }
             for jid, j in self.joueurs.items()
         ]
@@ -2163,10 +2178,11 @@ class PartieManhunt:
                 },
                 "gagnant": self.gagnant,
                 "motif_fin": self.motif_fin,
-                "stats_fin": self.stats_fin if self.phase == PhaseJeu.FIN else None,
+                "stats_fin": self.stats_fin,
                 "observateur": self._est_observateur(id_joueur),
                 "pret": joueur.pret,
                 "retour_demande": joueur.retour_demande,
+                "lecture_resume": self._lit_resume(joueur),
                 "duo": self._vue_duo(id_joueur),
                 "lancement_dans": (max(0, int(math.ceil(self.lancement_auto_ts - now)))
                                    if self.phase == PhaseJeu.PREPARATION and self.lancement_auto_ts is not None else None),
