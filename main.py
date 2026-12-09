@@ -524,6 +524,9 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                 elif action == "retour_salon":
                     await reponse_info(websocket, info=partie.retour_salon(id_joueur))
 
+                elif action == "retour_attente":
+                    await reponse_info(websocket, info=partie.demander_retour_salon(id_joueur))
+
                 elif action == "pret":
                     partie.basculer_pret(id_joueur)
 
