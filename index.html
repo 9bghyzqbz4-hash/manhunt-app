@@ -74,7 +74,6 @@
     #timer { font-size: 30px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; color: var(--green); }
     #timer.pause { color: var(--orange); }
     #timer.fin { color: var(--text2); }
-    .top-info { text-align: right; min-width: 0; flex: 1; }
     #phase { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #next-event { flex: 1; min-width: 0; padding: 0 4px; text-align: right; font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--text2); white-space: pre-line; }
     #btn-aide { flex: none; width: 36px; height: 36px; border-radius: 50%; padding: 0; font-size: 17px; background: var(--fill); color: var(--blue); }
@@ -83,9 +82,6 @@
       display: none; border-radius: 18px; padding: 12px 16px; font-size: 15px; font-weight: 800; text-align: center;
       color: #fff; background: var(--red); box-shadow: var(--shadow);
     }
-    .panel { border-radius: 20px; padding: 12px 14px; max-height: 32vh; overflow-y: auto; }
-    .panel-title { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
-    .panel .hint { font-size: 12px; color: var(--text2); margin-top: 8px; }
     .roster-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 14px; border-top: .5px solid var(--sep); }
     .roster-row:first-of-type { border-top: none; }
     .roster-row .nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -107,7 +103,7 @@
     #gps-badge { display: flex; align-items: center; gap: 6px; font-weight: 600; }
     #fugitifs { color: var(--text2); }
     .actions-row { display: flex; gap: 8px; width: 100%; }
-    .actions-row:empty, .actions-row.vide { display: none; }
+    .actions-row:empty { display: none; }
 
     button {
       flex: 1; height: 48px; padding: 0 10px; border: none; border-radius: 14px;
@@ -118,8 +114,6 @@
     button:disabled { opacity: .45; }
     .btn-center { background: var(--fill); color: var(--blue); }
     .btn-start { background: var(--green); color: #fff; }
-    .btn-sos { background: var(--red); color: #fff; }
-    .btn-capture { background: var(--purple); color: #fff; }
     .btn-reset { background: rgba(255,149,0,.18); color: var(--orange); }
     .btn-trahir { background: var(--indigo); color: #fff; }
     .btn-capturer { background: var(--red); color: #fff; }
@@ -174,7 +168,6 @@
     .salon-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding: 18px 16px 20px; }
     .salon-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
     .salon-titre { font-size: 30px; font-weight: 800; letter-spacing: -.8px; line-height: 1.05; }
-    .salon-sous { font-size: 13px; color: var(--text2); margin-top: 2px; }
     .pill { padding: 7px 13px; border-radius: 999px; background: var(--fill); font-weight: 800; font-size: 14px; letter-spacing: 2px; font-variant-numeric: tabular-nums; }
     .prog { margin: 14px 0 12px; }
     .prog-txt { display: flex; justify-content: space-between; font-size: 13px; color: var(--text2); }
@@ -182,12 +175,9 @@
     .prog-bar { height: 10px; border-radius: 6px; background: var(--fill); overflow: hidden; margin-top: 6px; }
     #prog-fill { height: 100%; width: 0; border-radius: 6px; background: var(--blue); transition: width .6s cubic-bezier(.2,.8,.2,1), background .3s; }
     #prog-fill.complet { background: var(--green); }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
-    .chip { padding: 5px 11px; border-radius: 999px; background: var(--fill); font-size: 12px; font-weight: 600; color: var(--text2); }
 .attente { margin: 4px 0 12px; padding: 12px 14px; border-radius: 18px; background: var(--fill); font-size: 13.5px; font-weight: 600; color: var(--text2); line-height: 1.3; }
     .attente:empty { display: none; }
     .attente.go { background: var(--green); color: #fff; font-size: 17px; font-weight: 800; text-align: center; animation: pop .45s cubic-bezier(.3,1.6,.5,1); }
-    .sec-titre { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--text2); margin: 18px 4px 8px; }
     .cartes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .carte { position: relative; background: var(--card); border-radius: 24px; padding: 16px 10px 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; min-width: 0; box-shadow: 0 1px 2px rgba(0,0,0,.06); transition: transform .15s ease, opacity .2s; }
     .carte.nouveau, .duo-ligne.nouveau { animation: monte .38s cubic-bezier(.2,.8,.2,1) both; }
@@ -219,7 +209,6 @@
     .invit .mini, .invit-actions .mini { flex: none; }
     .mini.ok { background: var(--green); color: #fff; }
     .mini.large { width: 100%; height: 40px; font-size: 14px; margin-top: 10px; }
-    .salon .hint { font-size: 12px; color: var(--text2); margin: 12px 4px 0; line-height: 1.35; }
     @keyframes monte { from { transform: translateY(14px); opacity: 0; } }
     @keyframes pop { 0% { transform: scale(.82); } 100% { transform: scale(1); } }
     /* ---------- Confort téléphone ---------- */
@@ -235,11 +224,6 @@
     .tabs button { padding: 0 2px; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .journal-ligne { font-size: 13.5px; padding: 6px 0; line-height: 1.35; }
     .tabs button.actif { background: var(--blue); color: #fff; }
-    .role-row { cursor: pointer; }
-    .chev { flex: none; color: var(--text2); font-size: 14px; transition: transform .2s; }
-    #bottom-bar.compact #objectif { display: none; }
-    #bottom-bar.compact .chev { transform: rotate(-90deg); }
-    #bottom-bar.compact #role-chip { margin-right: auto; }
     .groupe-titre { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--text2); margin: 16px 0 2px; }
     .champ-bloc { border-top: .5px solid var(--sep); padding: 2px 0; }
     .champ-bloc .champ { padding: 6px 0 2px; }
@@ -336,6 +320,7 @@
       <p id="fin-texte"></p>
       <div class="aide" id="fin-stats"></div>
       <button class="btn-start" id="btn-fin-trajets" style="width:100%;margin-bottom:8px;" onclick="voirTrajets()">Voir les trajets</button>
+      <button class="btn-start" id="btn-retour-salon" style="display:none;width:100%;margin-bottom:8px;" onclick="retourSalon()">Retour au salon</button>
       <button class="btn-center" style="width:100%;" onclick="fermerModal('fin-modal')">Fermer</button>
     </div>
   </div>
@@ -400,6 +385,9 @@
       <div class="aide" id="onglet-partie" style="display:none;">
         <div class="groupe-titre" id="titre-carte" style="margin-top:2px;display:none;">Carte</div>
         <button id="btn-traces" class="btn-center" style="display:none;width:100%;" onclick="basculerTraces()">Traces</button>
+        <div class="groupe-titre" id="titre-fin" style="margin-top:2px;display:none;">Fin de partie</div>
+        <button id="btn-terminer" class="btn-reset" style="display:none;width:100%;margin-bottom:8px;" onclick="terminerPartie()">Terminer la partie</button>
+        <button id="btn-retour-salon-admin" class="btn-start" style="display:none;width:100%;margin-bottom:8px;" onclick="retourSalon()">Retour au salon</button>
         <div class="groupe-titre" style="margin-top:2px;">Zone de danger</div>
         <div class="champ-aide" style="padding-bottom:8px;">Efface la partie en cours et recrée un nouveau salon avec un nouveau code. Tous les joueurs sont renvoyés à l'écran de connexion.</div>
         <button id="btn-reset" class="btn-reset" style="display:none;width:100%;" onclick="reinitialiserPartie()">Réinitialiser la partie</button>
@@ -451,7 +439,7 @@
       <span id="gps-badge" onclick="recentrer()" style="cursor:pointer;" title="Recentrer la carte sur moi"><span class="dot" id="gps-dot"></span><span id="gps-texte">GPS…</span></span>
       <span id="fugitifs">Fugitifs libres : 0</span>
     </div>
-    <div class="actions-row" id="row-actions">
+    <div class="actions-row">
       <button id="btn-fin" class="btn-center" style="display:none;" onclick="ouvrirModal('fin-modal')">Résumé</button>
       <button id="btn-trahir" class="btn-trahir" style="display:none;" onclick="envoyerAction({action: 'trahir'})">Trahir</button>
       <button id="btn-capturer" class="btn-capturer" style="display:none;" onclick="envoyerAction({action: 'capturer'})">Capturer</button>
@@ -459,7 +447,7 @@
     <div class="actions-row">
       <button id="btn-pret" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'pret'})">Je suis prêt</button>
     </div>
-    <div class="actions-row" id="row-admin">
+    <div class="actions-row">
       <button id="btn-pause" class="btn-reset" style="display:none;" onclick="envoyerAction({action: 'pause'})">Pause</button>
       <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirDashboard()">Réglages</button>
       <button id="btn-abandon" class="btn-center" style="display:none;" onclick="abandonner()">Abandon</button>
@@ -634,6 +622,11 @@
     function zoomJeu() { return cercleZone ? Math.max(14, Math.min(17, map.getBoundsZoom(cercleZone.getBounds()))) : 15; }
     function recentrer() { if (carteOK && dernierePos) map.setView([dernierePos.lat, dernierePos.lon], zoomJeu()); }
     function reinitialiserPartie() { if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) envoyerAction({ action: "reset" }); }
+    function terminerPartie() {
+      if (!confirm("Terminer la partie maintenant pour tout le monde ?")) return;
+      fermerModal("admin-modal"); envoyerAction({ action: "terminer" });
+    }
+    function retourSalon() { fermerModal("admin-modal"); fermerModal("fin-modal"); envoyerAction({ action: "retour_salon" }); }
     function abandonner() { if (confirm("Abandonner la partie ?")) envoyerAction({ action: "abandon" }); }
     function activerInterfaceAdmin(codePartie) {
       $("btn-reset").style.display = "block";
@@ -738,11 +731,6 @@
     // ------------------------------------------------------------------
     // Affichage de l'état
     // ------------------------------------------------------------------
-    const OBJECTIFS = {
-      chasseur: "Trouve un fugitif pour le capturer.",
-      fugitif: "Reste libre et dans la zone jusqu'à la fin du chrono.",
-      corrompu: "Traître secret : fais comme si de rien n'était et utilise « Trahir ».",
-    };
     const STATUTS = { en_attente: "en attente", en_jeu: "en jeu", averti: "HORS ZONE", capture: "capturé", elimine: "éliminé", deconnecte: "déconnecté", abandonne: "abandon" };
     const GPS_LIB = { ok: "GPS ok", faible: "GPS faible", ancien: "GPS ancien", perdu: "GPS perdu", attente: "GPS en attente" };
 
@@ -769,7 +757,7 @@
     }
 
     // ------------------------------------------------------------------
-    // Tableau de bord organisateur
+    // Réglages de l'organisateur
     // ------------------------------------------------------------------
     function onglet(n) {
       ["joueurs", "reglages", "journal", "partie"].forEach((x) => { $("onglet-" + x).style.display = x === n ? "block" : "none"; });
@@ -1235,13 +1223,21 @@
         const btnPause = $("btn-pause");
         btnPause.style.display = enJeu || phase === "EN_PAUSE" ? "block" : "none";
         btnPause.innerText = phase === "EN_PAUSE" ? "Reprendre" : "Pause";
+        $("btn-terminer").style.display = enJeu ? "block" : "none";
+        ["btn-retour-salon", "btn-retour-salon-admin"].forEach((id) => { $(id).style.display = phase === "FIN" ? "block" : "none"; });
+        $("titre-fin").style.display = (enJeu || phase === "FIN") ? "block" : "none";
         if (data.admin) rendreDashboard(data.admin);
       } else if (adminActif) {
         // Cet appareil n'est plus l'organisateur (le PIN a été utilisé ailleurs) : on retire les commandes
         adminActif = false;
-        ["btn-pause", "btn-joueurs", "btn-reset", "btn-traces"].forEach((id) => { $(id).style.display = "none"; });
+        ["btn-pause", "btn-joueurs", "btn-reset", "btn-traces", "btn-terminer", "btn-retour-salon", "btn-retour-salon-admin", "titre-fin"].forEach((id) => { $(id).style.display = "none"; });
       }
 
+      if (phase !== "FIN" && finAffichee) {
+        finAffichee = false; fermerModal("fin-modal");
+        if (carteOK) { traceCouches.forEach((c) => map.removeLayer(c)); traceCouches = []; }
+        $("btn-fin-trajets").innerText = "Voir les trajets";
+      }
       if (phase === "FIN" && !finAffichee) {
         finAffichee = true;
         $("fin-texte").innerText = `Vainqueurs : ${bas.gagnant || "-"}\n${bas.motif_fin || ""}`;
