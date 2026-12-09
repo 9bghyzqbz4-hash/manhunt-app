@@ -321,6 +321,7 @@
       <div class="aide" id="fin-stats"></div>
       <button class="btn-start" id="btn-fin-trajets" style="width:100%;margin-bottom:8px;" onclick="voirTrajets()">Voir les trajets</button>
       <button class="btn-start" id="btn-retour-salon" style="display:none;width:100%;margin-bottom:8px;" onclick="retourSalon()">Retour au salon</button>
+      <button class="btn-start" id="btn-retour-attente" style="display:none;width:100%;margin-bottom:8px;" onclick="retourAttente()">Retour au salon</button>
       <button class="btn-center" style="width:100%;" onclick="fermerModal('fin-modal')">Fermer</button>
     </div>
   </div>
@@ -421,7 +422,7 @@
         <button id="btn-aide-salon" class="btn-aide-bis" onclick="ouvrirModal('aide-modal')" aria-label="Aide">?</button>
       </div>
       <div class="prog">
-        <div class="prog-txt"><span>Prêts</span><b id="prog-n">0/0</b></div>
+        <div class="prog-txt"><span id="prog-lib">Prêts</span><b id="prog-n">0/0</b></div>
         <div class="prog-bar"><div id="prog-fill"></div></div>
       </div>
       <div id="salon-attente" class="attente"></div>
@@ -626,6 +627,7 @@
       if (!confirm("Terminer la partie maintenant pour tout le monde ?")) return;
       fermerModal("admin-modal"); envoyerAction({ action: "terminer" });
     }
+    function retourAttente() { fermerModal("fin-modal"); envoyerAction({ action: "retour_attente" }); }
     function retourSalon() { fermerModal("admin-modal"); fermerModal("fin-modal"); envoyerAction({ action: "retour_salon" }); }
     function abandonner() { if (confirm("Abandonner la partie ?")) envoyerAction({ action: "abandon" }); }
     function activerInterfaceAdmin(codePartie) {
@@ -1026,15 +1028,18 @@
     function statutTexte(j) {
       if (j.observateur) return "Observe";
       if (!j.connecte) return "Hors ligne";
+      if (phaseCourante === "FIN") return j.organisateur ? "Pas encore là" : (j.au_salon ? "Au salon" : "Lit le résumé");
       return j.pret ? "Prêt ✓" : "Pas prêt";
     }
+    // « Prêt » dans le salon ; « déjà revenu au salon » pendant l'attente de l'organisateur après la fin d'une partie
+    function estOk(j) { return phaseCourante === "FIN" ? !!j.au_salon : !!j.pret; }
     function bouton(texte, cls, action) { const b = el("button", cls, texte); b.onclick = (e) => { e.stopPropagation(); envoyerAction(action); }; return b; }
     function carteJoueur(j, duo, peutDuo) {
-      const c = el("div", "carte" + (j.pret ? " pret" : "") + (j.connecte ? "" : " hors") + (j.moi ? " moi" : ""));
+      const c = el("div", "carte" + (estOk(j) ? " pret" : "") + (j.connecte ? "" : " hors") + (j.moi ? " moi" : ""));
       if (!pidsVus.has(j.pid)) c.classList.add("nouveau");
-      if (j.pret && !pretsVus.has(j.pid)) c.classList.add("pop");
+      if (estOk(j) && !pretsVus.has(j.pid)) c.classList.add("pop");
       c.append(avatar(j), el("div", "nom", j.nom + (j.organisateur ? " ★" : "") + (j.moi ? " (toi)" : "")), el("div", "statut", statutTexte(j)));
-      if (j.moi && !j.observateur) { c.classList.add("cliquable"); c.onclick = () => envoyerAction({ action: "pret" }); }
+      if (j.moi && !j.observateur && phaseCourante !== "FIN") { c.classList.add("cliquable"); c.onclick = () => envoyerAction({ action: "pret" }); }
       if (peutDuo && !j.moi && !j.observateur) {
         if (duo.recues.some((r) => r.pid === j.pid)) c.appendChild(bouton("Accepter son duo", "mini ok", { action: "duo_repondre", pid: j.pid, accepte: true }));
         else if (duo.envoyee && duo.envoyee.pid === j.pid) c.appendChild(el("div", "statut", "Invitation envoyée…"));
@@ -1056,15 +1061,18 @@
     function rendreSalon(data, bas) {
       const duo = bas.duo || { mode: false, actif: false, recues: [], envoyee: null, partenaire: null, seuls: 0, nb: 0, min: 4 };
       const att = $("salon-attente");
-      if (bas.lancement_dans !== null && bas.lancement_dans !== undefined) { att.className = "attente go"; att.textContent = `Départ dans ${bas.lancement_dans} s`; }
+      if (phaseCourante === "FIN") { att.className = "attente"; att.textContent = "En attente de l'organisateur…"; }
+      else if (bas.lancement_dans !== null && bas.lancement_dans !== undefined) { att.className = "attente go"; att.textContent = `Départ dans ${bas.lancement_dans} s`; }
       else { att.className = "attente"; const r = bas.attente_lancement; att.textContent = (bas.est_admin && r && !/^Pas encore prêts/.test(r)) ? r : ""; }
-      const sig = JSON.stringify([data.salon, bas.duo, data.reglages, bas.est_admin, bas.observateur, bas.code_partie]);
+      const sig = JSON.stringify([data.salon, bas.duo, data.reglages, bas.est_admin, bas.observateur, bas.code_partie, phaseCourante]);
       if (sig === signatures.salon) return;
       signatures.salon = sig;
       const joueurs = data.salon, parPid = new Map(joueurs.map((j) => [j.pid, j]));
       const participants = joueurs.filter((j) => !j.observateur);
-      const requis = participants;   // l'organisateur doit aussi se mettre prêt (sauf s'il observe)
-      const prets = requis.filter((j) => j.pret).length;
+      const attente = phaseCourante === "FIN";   // retour au salon en attendant l'organisateur : seuls les joueurs comptent
+      const requis = attente ? participants.filter((j) => !j.organisateur) : participants;   // sinon l'organisateur aussi (sauf s'il observe)
+      const prets = requis.filter(estOk).length;
+      $("prog-lib").textContent = attente ? "Au salon" : "Prêts";
 
       $("prog-n").textContent = `${prets}/${requis.length}`;
       $("prog-fill").style.width = (requis.length ? Math.round(100 * prets / requis.length) : 0) + "%";
@@ -1108,7 +1116,7 @@
       }
       $("salon-duos").replaceChildren(...sections);
 
-      joueurs.forEach((j) => { pidsVus.add(j.pid); if (j.pret) pretsVus.add(j.pid); else pretsVus.delete(j.pid); });
+      joueurs.forEach((j) => { pidsVus.add(j.pid); if (estOk(j)) pretsVus.add(j.pid); else pretsVus.delete(j.pid); });
     }
 
     // Flèche vers le centre de la zone quand on est dehors ou près du bord (carte orientée nord : la flèche suit la carte)
@@ -1207,15 +1215,18 @@
         + " Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir ».";
 
       // Salon (visible de tous avant le lancement)
+      const salonAttente = phase === "FIN" && !bas.est_admin && !!bas.retour_demande && !!data.salon;
       const salon = $("salon");
-      if (phase === "PREPARATION" && data.salon) { salon.style.display = "flex"; rendreSalon(data, bas); }
+      if ((phase === "PREPARATION" && data.salon) || salonAttente) { salon.style.display = "flex"; rendreSalon(data, bas); }
       else { salon.style.display = "none"; signatures.salon = null; pidsVus.clear(); pretsVus.clear(); }
 
       // Bouton « prêt » (joueurs, dans le salon)
       const btnPret = $("btn-pret");
-      btnPret.style.display = (phase === "PREPARATION" && !bas.observateur) ? "block" : "none";
-      btnPret.innerText = bas.pret ? "Prêt ✓" : "Je suis prêt";
-      btnPret.className = bas.pret ? "btn-center" : "btn-start";
+      btnPret.style.display = ((phase === "PREPARATION" && !bas.observateur) || salonAttente) ? "block" : "none";
+      btnPret.innerText = salonAttente ? "En attente de l'organisateur" : (bas.pret ? "Prêt ✓" : "Je suis prêt");
+      btnPret.className = (salonAttente || bas.pret) ? "btn-center" : "btn-start";
+      btnPret.disabled = salonAttente;
+      $("btn-retour-attente").style.display = (phase === "FIN" && !bas.est_admin && !bas.retour_demande) ? "block" : "none";
 
       // Organisateur
       if (bas.est_admin) {
@@ -1226,6 +1237,9 @@
         $("btn-terminer").style.display = enJeu ? "block" : "none";
         ["btn-retour-salon", "btn-retour-salon-admin"].forEach((id) => { $(id).style.display = phase === "FIN" ? "block" : "none"; });
         $("titre-fin").style.display = (enJeu || phase === "FIN") ? "block" : "none";
+        const joueursSalon = (data.salon || []).filter((j) => !j.organisateur && !j.observateur);
+        const libRetour = "Retour au salon" + (phase === "FIN" && joueursSalon.length ? ` · ${joueursSalon.filter((j) => j.au_salon).length}/${joueursSalon.length} au salon` : "");
+        ["btn-retour-salon", "btn-retour-salon-admin"].forEach((id) => { $(id).textContent = libRetour; });
         if (data.admin) rendreDashboard(data.admin);
       } else if (adminActif) {
         // Cet appareil n'est plus l'organisateur (le PIN a été utilisé ailleurs) : on retire les commandes
