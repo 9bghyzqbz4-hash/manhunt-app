@@ -353,6 +353,7 @@ class Joueur:
 
     id_public: str = field(default_factory=lambda: uuid.uuid4().hex[:8])  # sans danger : sert aux actions admin
     pret: bool = False
+    retour_demande: bool = False            # fin de partie : ce joueur est déjà revenu au salon (en attendant l'organisateur)
     partenaire: Optional[str] = None        # id du partenaire de duo (salon)
     distance_m: float = 0.0
     captures_faites: int = 0
@@ -761,6 +762,18 @@ class PartieManhunt:
         self._terminer_partie(vainqueur="Aucun", motif="Partie terminée par l'organisateur.")
         return "Partie terminée."
 
+    def demander_retour_salon(self, id_joueur: str) -> str:
+        """Fin de partie : un joueur retourne au salon pour son compte. Il attend l'organisateur : le « prêt » ne s'ouvre
+        qu'une fois l'organisateur revenu (retour_salon). Si c'est l'organisateur qui appuie, tout le monde revient."""
+        if self.phase != PhaseJeu.FIN:
+            raise RuntimeError("Le retour au salon n'est possible qu'une fois la partie terminée.")
+        if id_joueur not in self.joueurs:
+            raise ValueError("Joueur inconnu.")
+        if id_joueur == self.organisateur_id:
+            return self.retour_salon(id_joueur)
+        self.joueurs[id_joueur].retour_demande = True
+        return "Tu es au salon. En attente de l'organisateur."
+
     def retour_salon(self, id_demandeur: str) -> str:
         """Après la fin d'une partie : tout le monde revient dans le salon (mêmes pseudos, même code, mêmes réglages,
         duos gardés). Rôles, positions, « prêt » et scores repartent de zéro."""
@@ -768,7 +781,7 @@ class PartieManhunt:
         if self.phase != PhaseJeu.FIN:
             raise RuntimeError("Le retour au salon n'est possible qu'une fois la partie terminée.")
         for j in self.joueurs.values():
-            j.role, j.corrompu, j.pret = None, False, False
+            j.role, j.corrompu, j.pret, j.retour_demande = None, False, False, False
             j.statut, j.statut_avant_deconnexion, j.deconnecte_depuis_ts = StatutJoueur.EN_ATTENTE, None, None
             j.position_reelle, j.position_ts, j.precision_gps_m, j.signature_dernier_fix = None, 0.0, 999.0, None
             j.mesures_hors_zone_consecutives, j.debut_sortie_ts, j.debut_avertissement_ts = 0, None, None
@@ -1977,6 +1990,7 @@ class PartieManhunt:
                 "organisateur": jid == self.organisateur_id, "observateur": self._est_observateur(jid),
                 "duo_avec": self.joueurs[j.partenaire].id_public if j.partenaire in self.joueurs else None,
                 "moi": jid == id_viewer,
+                "au_salon": j.retour_demande,
             }
             for jid, j in self.joueurs.items()
         ]
@@ -2152,6 +2166,7 @@ class PartieManhunt:
                 "stats_fin": self.stats_fin if self.phase == PhaseJeu.FIN else None,
                 "observateur": self._est_observateur(id_joueur),
                 "pret": joueur.pret,
+                "retour_demande": joueur.retour_demande,
                 "duo": self._vue_duo(id_joueur),
                 "lancement_dans": (max(0, int(math.ceil(self.lancement_auto_ts - now)))
                                    if self.phase == PhaseJeu.PREPARATION and self.lancement_auto_ts is not None else None),
@@ -2160,5 +2175,5 @@ class PartieManhunt:
                             if self.phase != PhaseJeu.PREPARATION and joueur.partenaire in self.joueurs else None),
             },
             "reglages": self.resume_reglages(publics_seulement=True),
-            "salon": self.roster_salon(id_joueur) if self.phase == PhaseJeu.PREPARATION else None,
+            "salon": self.roster_salon(id_joueur) if self.phase in (PhaseJeu.PREPARATION, PhaseJeu.FIN) else None,
         }
