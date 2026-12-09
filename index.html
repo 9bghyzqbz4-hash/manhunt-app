@@ -1028,11 +1028,12 @@
     function statutTexte(j) {
       if (j.observateur) return "Observe";
       if (!j.connecte) return "Hors ligne";
-      if (phaseCourante === "FIN") return j.organisateur ? "Pas encore là" : (j.au_salon ? "Au salon" : "Lit le résumé");
+      if (j.lit_resume) return (phaseCourante === "FIN" && j.organisateur) ? "Pas encore là" : "Lit le résumé";
+      if (phaseCourante === "FIN") return "Au salon";
       return j.pret ? "Prêt ✓" : "Pas prêt";
     }
     // « Prêt » dans le salon ; « déjà revenu au salon » pendant l'attente de l'organisateur après la fin d'une partie
-    function estOk(j) { return phaseCourante === "FIN" ? !!j.au_salon : !!j.pret; }
+    function estOk(j) { return phaseCourante === "FIN" ? !j.lit_resume : !!j.pret; }
     function bouton(texte, cls, action) { const b = el("button", cls, texte); b.onclick = (e) => { e.stopPropagation(); envoyerAction(action); }; return b; }
     function carteJoueur(j, duo, peutDuo) {
       const c = el("div", "carte" + (estOk(j) ? " pret" : "") + (j.connecte ? "" : " hors") + (j.moi ? " moi" : ""));
@@ -1051,9 +1052,10 @@
       const l = el("div", "duo-ligne" + (moi ? " moi" : "")); l.style.setProperty("--duo", couleur);
       if (!pidsVus.has(a.pid) && !pidsVus.has(b.pid)) l.classList.add("nouveau");
       const av = el("div", "duo-avatars"); av.append(avatar(a), avatar(b));
-      const prets = [a, b].filter((x) => x.pret).length;
+      const prets = [a, b].filter((x) => x.pret).length, lecteurs = [a, b].filter((x) => x.lit_resume).length;
+      const etatDuo = lecteurs === 2 ? "Lisent encore le résumé" : lecteurs === 1 ? "1 lit encore le résumé" : (prets === 2 ? "Duo prêt ✓" : `${prets}/2 prêts`);
       const info = el("div", "duo-info");
-      info.append(el("div", "duo-noms", `${a.nom} & ${b.nom}`), el("div", "duo-etat", prets === 2 ? "Duo prêt ✓" : `${prets}/2 prêts`));
+      info.append(el("div", "duo-noms", `${a.nom} & ${b.nom}`), el("div", "duo-etat", etatDuo));
       l.append(av, info);
       if (moi) l.appendChild(bouton("Quitter", "mini danger", { action: "duo_quitter" }));
       return l;
@@ -1134,14 +1136,15 @@
     }
 
     function afficherEtat(data) {
-      const haut = data.haut_ecran, bas = data.bas_ecran, phase = haut.phase_code;
+      // un joueur qui n'est pas encore revenu au salon garde son écran de fin, même si l'organisateur a déjà rouvert le salon
+      const haut = data.haut_ecran, bas = data.bas_ecran, phase = bas.lecture_resume ? "FIN" : haut.phase_code;
       const actif = haut.phase_active_code;
       phaseCourante = phase;
 
       const min = Math.floor(haut.temps_restant_sec / 60), sec = String(haut.temps_restant_sec % 60).padStart(2, "0");
       $("timer").innerText = `${min}:${sec}`;
       $("timer").className = phase === "EN_PAUSE" ? "pause" : (phase === "FIN" ? "fin" : "");
-      $("phase").innerText = haut.etat_partie;
+      $("phase").innerText = bas.lecture_resume ? "Fin de partie" : haut.etat_partie;
       $("next-event").textContent = (haut.prochain_evenement || "").split(" · ").join("\n");   // une info par ligne
 
       // Rôle + objectif
@@ -1238,7 +1241,7 @@
         ["btn-retour-salon", "btn-retour-salon-admin"].forEach((id) => { $(id).style.display = phase === "FIN" ? "block" : "none"; });
         $("titre-fin").style.display = (enJeu || phase === "FIN") ? "block" : "none";
         const joueursSalon = (data.salon || []).filter((j) => !j.organisateur && !j.observateur);
-        const libRetour = "Retour au salon" + (phase === "FIN" && joueursSalon.length ? ` · ${joueursSalon.filter((j) => j.au_salon).length}/${joueursSalon.length} au salon` : "");
+        const libRetour = "Retour au salon" + (phase === "FIN" && joueursSalon.length ? ` · ${joueursSalon.filter((j) => !j.lit_resume).length}/${joueursSalon.length} au salon` : "");
         ["btn-retour-salon", "btn-retour-salon-admin"].forEach((id) => { $(id).textContent = libRetour; });
         if (data.admin) rendreDashboard(data.admin);
       } else if (adminActif) {
