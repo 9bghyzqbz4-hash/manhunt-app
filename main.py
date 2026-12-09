@@ -518,6 +518,12 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                 elif action == "capturer":
                     await reponse_info(websocket, info=partie.capturer(id_joueur))
 
+                elif action == "terminer":
+                    await reponse_info(websocket, info=partie.terminer_par_organisateur(id_joueur))
+
+                elif action == "retour_salon":
+                    await reponse_info(websocket, info=partie.retour_salon(id_joueur))
+
                 elif action == "pret":
                     partie.basculer_pret(id_joueur)
 
@@ -557,7 +563,7 @@ async def websocket_endpoint(websocket: WebSocket, id_joueur: str):
                     await websocket.send_text(json.dumps({"historique": partie.trajets_fin(id_joueur)}))
 
                 elif action == "schema":
-                    # Description des réglages (limites, aides...) : demandée une fois par le tableau de bord
+                    # Description des réglages (limites, aides...) : demandée une fois par la fenêtre Réglages
                     await websocket.send_text(json.dumps({"schema": partie.schema_reglages(id_joueur)}))
 
                 elif action in ("equipe", "tirage", "exclure", "eliminer", "reintegrer", "reglages", "historique"):
