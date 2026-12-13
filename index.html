@@ -74,14 +74,18 @@
     #timer { font-size: 30px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; color: var(--green); }
     #timer.pause { color: var(--orange); }
     #timer.fin { color: var(--text2); }
+    .top-info { text-align: right; min-width: 0; flex: 1; }
     #phase { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #next-event { flex: 1; min-width: 0; padding: 0 4px; text-align: right; font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--text2); white-space: pre-line; }
+    #next-event { font-size: 12px; color: var(--text2); margin-top: 2px; }
     #btn-aide { flex: none; width: 36px; height: 36px; border-radius: 50%; padding: 0; font-size: 17px; background: var(--fill); color: var(--blue); }
     #conn-banner { display: none; align-self: center; border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 700; color: #fff; background: var(--orange); box-shadow: var(--shadow); }
     #zone-alerte {
       display: none; border-radius: 18px; padding: 12px 16px; font-size: 15px; font-weight: 800; text-align: center;
       color: #fff; background: var(--red); box-shadow: var(--shadow);
     }
+    .panel { border-radius: 20px; padding: 12px 14px; max-height: 32vh; overflow-y: auto; }
+    .panel-title { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+    .panel .hint { font-size: 12px; color: var(--text2); margin-top: 8px; }
     .roster-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 14px; border-top: .5px solid var(--sep); }
     .roster-row:first-of-type { border-top: none; }
     .roster-row .nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -103,7 +107,7 @@
     #gps-badge { display: flex; align-items: center; gap: 6px; font-weight: 600; }
     #fugitifs { color: var(--text2); }
     .actions-row { display: flex; gap: 8px; width: 100%; }
-    .actions-row:empty { display: none; }
+    .actions-row:empty, .actions-row.vide { display: none; }
 
     button {
       flex: 1; height: 48px; padding: 0 10px; border: none; border-radius: 14px;
@@ -114,9 +118,10 @@
     button:disabled { opacity: .45; }
     .btn-center { background: var(--fill); color: var(--blue); }
     .btn-start { background: var(--green); color: #fff; }
+    .btn-sos { background: var(--red); color: #fff; }
+    .btn-capture { background: var(--purple); color: #fff; }
     .btn-reset { background: rgba(255,149,0,.18); color: var(--orange); }
     .btn-trahir { background: var(--indigo); color: #fff; }
-    .btn-capturer { background: var(--red); color: #fff; }
 
     /* ---------- Connexion ---------- */
     #login-modal {
@@ -138,8 +143,6 @@
     .toast { background: var(--glass); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: var(--shadow); border-radius: 18px; padding: 12px 16px; font-size: 14px; font-weight: 500; animation: entre .25s ease; }
     .toast.critique { background: rgba(255,59,48,.94); color: #fff; font-weight: 700; }
     @keyframes entre { from { transform: translateY(-12px); opacity: 0; } }
-    /* Les notifications se balaient vers le haut du doigt, une par une */
-    .toast { pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; }
 
     /* ---------- Fenêtres ---------- */
     .overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; padding: 24px; background: rgba(0,0,0,.4); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
@@ -164,10 +167,11 @@
     .champ input[type=checkbox] { width: 22px; height: 22px; flex: none; }
     .champ select { max-width: 160px; padding: 8px; border-radius: 10px; border: .5px solid var(--sep); background: var(--card); color: var(--text); font: inherit; font-size: 13px; }
     /* ---------- Salon ---------- */
-    .salon { position: fixed; z-index: 400; left: 10px; right: 10px; top: calc(var(--top-h, 0px) + 10px + env(safe-area-inset-top)); bottom: calc(var(--bottom-h) + 4px); border-radius: 28px; overflow: hidden; flex-direction: column; }
-    .salon-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding: 18px 16px 20px; }
-    .salon-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .salon { position: fixed; z-index: 400; left: 10px; right: 10px; top: calc(var(--top-h, 60px) + 16px + env(safe-area-inset-top)); bottom: calc(var(--bottom-h) + 4px); border-radius: 28px; overflow: hidden; flex-direction: column; }
+    .salon-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 16px 20px; }
+    .salon-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
     .salon-titre { font-size: 30px; font-weight: 800; letter-spacing: -.8px; line-height: 1.05; }
+    .salon-sous { font-size: 13px; color: var(--text2); margin-top: 2px; }
     .pill { padding: 7px 13px; border-radius: 999px; background: var(--fill); font-weight: 800; font-size: 14px; letter-spacing: 2px; font-variant-numeric: tabular-nums; }
     .prog { margin: 14px 0 12px; }
     .prog-txt { display: flex; justify-content: space-between; font-size: 13px; color: var(--text2); }
@@ -175,9 +179,12 @@
     .prog-bar { height: 10px; border-radius: 6px; background: var(--fill); overflow: hidden; margin-top: 6px; }
     #prog-fill { height: 100%; width: 0; border-radius: 6px; background: var(--blue); transition: width .6s cubic-bezier(.2,.8,.2,1), background .3s; }
     #prog-fill.complet { background: var(--green); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+    .chip { padding: 5px 11px; border-radius: 999px; background: var(--fill); font-size: 12px; font-weight: 600; color: var(--text2); }
 .attente { margin: 4px 0 12px; padding: 12px 14px; border-radius: 18px; background: var(--fill); font-size: 13.5px; font-weight: 600; color: var(--text2); line-height: 1.3; }
     .attente:empty { display: none; }
     .attente.go { background: var(--green); color: #fff; font-size: 17px; font-weight: 800; text-align: center; animation: pop .45s cubic-bezier(.3,1.6,.5,1); }
+    .sec-titre { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--text2); margin: 18px 4px 8px; }
     .cartes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .carte { position: relative; background: var(--card); border-radius: 24px; padding: 16px 10px 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; min-width: 0; box-shadow: 0 1px 2px rgba(0,0,0,.06); transition: transform .15s ease, opacity .2s; }
     .carte.nouveau, .duo-ligne.nouveau { animation: monte .38s cubic-bezier(.2,.8,.2,1) both; }
@@ -209,6 +216,7 @@
     .invit .mini, .invit-actions .mini { flex: none; }
     .mini.ok { background: var(--green); color: #fff; }
     .mini.large { width: 100%; height: 40px; font-size: 14px; margin-top: 10px; }
+    .salon .hint { font-size: 12px; color: var(--text2); margin: 12px 4px 0; line-height: 1.35; }
     @keyframes monte { from { transform: translateY(14px); opacity: 0; } }
     @keyframes pop { 0% { transform: scale(.82); } 100% { transform: scale(1); } }
     /* ---------- Confort téléphone ---------- */
@@ -224,6 +232,11 @@
     .tabs button { padding: 0 2px; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .journal-ligne { font-size: 13.5px; padding: 6px 0; line-height: 1.35; }
     .tabs button.actif { background: var(--blue); color: #fff; }
+    .role-row { cursor: pointer; }
+    .chev { flex: none; color: var(--text2); font-size: 14px; transition: transform .2s; }
+    #bottom-bar.compact #objectif { display: none; }
+    #bottom-bar.compact .chev { transform: rotate(-90deg); }
+    #bottom-bar.compact #role-chip { margin-right: auto; }
     .groupe-titre { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--text2); margin: 16px 0 2px; }
     .champ-bloc { border-top: .5px solid var(--sep); padding: 2px 0; }
     .champ-bloc .champ { padding: 6px 0 2px; }
@@ -236,20 +249,6 @@
     .journal-ligne .h { color: var(--text2); font-variant-numeric: tabular-nums; margin-right: 6px; }
     .stats-ligne { font-size: 12.5px; padding: 4px 0; border-top: .5px solid var(--sep); }
     .stats-ligne:first-child { border-top: none; }
-    .duree-bloc { padding: 4px 0 2px; }
-    .duree-tete { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
-    .duree-tete b { font-size: 21px; font-weight: 700; letter-spacing: -.5px; }
-    .duree-tete span { font-size: 12px; color: var(--text2); text-align: right; }
-    #duree-slider { width: 100%; height: 30px; margin: 0; accent-color: var(--blue); }
-    #duree-slider:disabled { opacity: .45; }
-    .champ-aide:empty { display: none; }
-    .duree-bornes { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text2); }
-    /* Fenêtre Réglages : en-tête fixe, contenu qui défile (grande, pour tout voir) */
-    .overlay .card.card-admin { display: flex; flex-direction: column; padding: 0; max-width: 430px; height: min(92dvh, 760px); max-height: 92dvh; overflow: hidden; }
-    .card-admin .card-haut { position: static; margin: 0; padding: 16px 18px 8px; flex: none; -webkit-backdrop-filter: none; backdrop-filter: none; background: transparent; }
-    .admin-corps { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding: 4px 18px 0; }
-    .card-admin #onglet-reglages { margin-bottom: 0; }
-    .card-admin .sticky-save { bottom: 0; margin: 12px -18px 0; background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; border-top: .5px solid var(--sep); }
     /* ---------- Carte sombre (thème sombre, ou Auto si le téléphone est en mode sombre) ---------- */
     :root.sombre .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.75); }
     @media (prefers-color-scheme: dark) { :root:not(.clair) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.75); } }
@@ -267,8 +266,8 @@
     #timer { display: block; font-size: 34px; font-weight: 600; letter-spacing: -1.2px; line-height: 1; color: var(--text); }
     #timer.pause { color: var(--orange); }
     #phase { font-size: 12.5px; font-weight: 500; color: var(--text2); margin-top: 4px; text-align: left; }
-    #top-bar.en-salon { display: none; }   /* dans le salon : le « ? » est dans l'en-tête du salon */
-    .btn-aide-bis { flex: none; width: 38px; height: 38px; padding: 0; border-radius: 50%; font-size: 16px; font-weight: 600; background: var(--fill); color: var(--blue); }
+    #top-bar.salon { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0; justify-content: flex-end; }
+    #top-bar.salon #btn-aide { background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
     #btn-aide { width: 38px; height: 38px; font-size: 16px; font-weight: 600; }
     #bottom-bar { border-radius: 30px; padding: 14px 16px; gap: 12px; }
     #role-chip { font-size: 12px; font-weight: 600; padding: 4px 12px; letter-spacing: .3px; }
@@ -283,6 +282,99 @@
     .card h3 { font-size: 19px; font-weight: 600; }
     #login-modal h2 { font-size: 44px; font-weight: 700; letter-spacing: -1.5px; }
     .group { border-radius: 18px; }
+      /* =====================================================================
+       Apple v2 : gros boutons, interrupteurs iOS, contrôle segmenté, feuilles qui montent d'en bas
+       ===================================================================== */
+    :root { --spring: cubic-bezier(.32,.72,0,1); }
+    .glass { -webkit-backdrop-filter: saturate(200%) blur(30px); backdrop-filter: saturate(200%) blur(30px); box-shadow: var(--shadow), inset 0 0 0 .5px var(--sep); }
+
+    /* Boutons : cibles tactiles >= 44 px (56 px pour les actions principales) */
+    button { min-height: 56px; height: 56px; border-radius: 18px; font-size: 17px; font-weight: 600; letter-spacing: -.022em; transition: transform .25s var(--spring), opacity .2s, background .2s; }
+    button:active { transform: scale(.96); opacity: .85; }
+    .mini { min-height: 44px; height: 44px; padding: 0 16px; border-radius: 14px; font-size: 15px; font-weight: 600; }
+    .mini.large { min-height: 50px; height: 50px; font-size: 16px; }
+    .btn-fermer { width: 44px; height: 44px; min-height: 44px; font-size: 17px; }
+    #btn-aide { width: 48px; height: 48px; min-height: 48px; font-size: 21px; font-weight: 600; }
+    .actions-row { gap: 10px; }
+
+    /* Barres et cartes plus arrondies, plus aérées */
+    #top-bar { border-radius: 32px; padding: 14px 20px; }
+    #timer { font-size: 38px; font-weight: 600; letter-spacing: -1.5px; }
+    #phase { font-size: 13.5px; }
+    #bottom-bar { border-radius: 36px; padding: 16px 18px; gap: 14px; }
+    #role-chip { font-size: 13px; font-weight: 700; padding: 6px 14px; }
+    #objectif { font-size: 13.5px; }
+    .status-row { font-size: 14px; }
+    #gps-badge { padding: 8px 6px; margin: -8px -6px; }
+    .card { max-width: 400px; border-radius: 34px; padding: 24px 20px 18px; }
+    .card h3 { font-size: 21px; font-weight: 700; letter-spacing: -.03em; }
+    .card .aide { font-size: 15px; line-height: 1.45; }
+    .card .aide h4 { font-size: 15px; margin-top: 14px; }
+
+    /* Fenêtres = feuilles qui montent d'en bas, comme sur iPhone */
+    .overlay { align-items: flex-end; padding: 0 10px calc(10px + env(safe-area-inset-bottom)); background: rgba(0,0,0,.35); }
+    .overlay .card { animation: feuille .42s var(--spring); }
+    @keyframes feuille { from { transform: translateY(60px) scale(.97); opacity: 0; } }
+
+    /* Interrupteurs façon iOS (c'est le « petit truc qui se décale ») */
+    input[type=checkbox] {
+      -webkit-appearance: none; appearance: none; flex: none; position: relative; cursor: pointer;
+      width: 51px !important; height: 31px !important; margin: 0; padding: 0; border: none; outline: none;
+      border-radius: 999px; background: var(--fill); transition: background .3s var(--spring);
+    }
+    input[type=checkbox]::after {
+      content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
+      box-shadow: 0 3px 8px rgba(0,0,0,.15), 0 1px 1px rgba(0,0,0,.16);
+      transition: transform .35s var(--spring), width .25s var(--spring);
+    }
+    input[type=checkbox]:checked { background: var(--green); }
+    input[type=checkbox]:checked::after { transform: translateX(20px); }
+    input[type=checkbox]:active::after { width: 33px; }
+    input[type=checkbox]:checked:active::after { transform: translateX(14px); }
+    input[type=checkbox]:disabled { opacity: .4; }
+
+    /* Réglages : lignes plus hautes, champs façon iOS */
+    .champ { min-height: 52px; padding: 8px 0; font-size: 16px; gap: 12px; }
+    .champ input[type=number], .champ select { height: 44px; padding: 0 12px; border: none; border-radius: 12px; background: var(--fill); color: var(--text); font-size: 17px; }
+    .champ input[type=number] { width: 96px; font-variant-numeric: tabular-nums; }
+    .champ select { max-width: 190px; }
+    .champ-info { padding: 10px; margin: -10px -4px -10px 2px; font-size: 16px; }
+    .champ-aide { font-size: 13px; padding-bottom: 8px; }
+    .groupe-titre { font-size: 13px; margin: 22px 0 4px; }
+    .mini-row { gap: 8px; }
+
+    /* Onglets = contrôle segmenté iOS */
+    .tabs { background: var(--fill); padding: 3px; border-radius: 14px; gap: 2px; margin: 12px 0 0; }
+    .tabs button { height: 40px; min-height: 40px; border-radius: 11px; background: transparent; color: var(--text); font-size: 13.5px; font-weight: 600; }
+    .tabs button.actif { background: var(--card); color: var(--text); box-shadow: 0 2px 6px rgba(0,0,0,.14), 0 0 0 .5px rgba(0,0,0,.04); }
+
+    /* Connexion */
+    .group { border-radius: 20px; max-width: 360px; }
+    .group input { padding: 19px 18px; font-size: 17px; }
+    #login-modal > button { max-width: 360px; height: 58px; font-size: 18px; border-radius: 18px; }
+    #login-modal > button.lien { height: 44px; font-size: 15px; }
+    #login-modal h2 { font-size: 48px; }
+
+    /* Salon */
+    .salon { border-radius: 34px; }
+    .salon-titre { font-size: 34px; }
+    .pill { padding: 9px 15px; font-size: 15px; }
+    .prog-bar { height: 12px; }
+    .carte { border-radius: 28px; padding: 18px 10px 14px; }
+    .carte .nom { font-size: 16px; }
+    .avatar { width: 64px; height: 64px; font-size: 28px; }
+    .duo-ligne { border-radius: 28px; padding: 14px 16px; }
+    .invit { border-radius: 24px; padding: 14px 16px; }
+    .attente { border-radius: 20px; }
+
+    /* Notifications et alertes */
+    .toast { border-radius: 24px; padding: 14px 18px; font-size: 15px; }
+    #zone-alerte { border-radius: 22px; padding: 14px 18px; font-size: 16px; }
+    #fleche-zone { padding: 10px 18px 10px 14px; font-size: 16px; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
   </style>
 </head>
 <body>
@@ -320,8 +412,6 @@
       <p id="fin-texte"></p>
       <div class="aide" id="fin-stats"></div>
       <button class="btn-start" id="btn-fin-trajets" style="width:100%;margin-bottom:8px;" onclick="voirTrajets()">Voir les trajets</button>
-      <button class="btn-start" id="btn-retour-salon" style="display:none;width:100%;margin-bottom:8px;" onclick="retourSalon()">Retour au salon</button>
-      <button class="btn-start" id="btn-retour-attente" style="display:none;width:100%;margin-bottom:8px;" onclick="retourAttente()">Retour au salon</button>
       <button class="btn-center" style="width:100%;" onclick="fermerModal('fin-modal')">Fermer</button>
     </div>
   </div>
@@ -335,7 +425,7 @@
         <h4>But</h4>
         <p>Les chasseurs capturent tous les fugitifs. Les fugitifs gagnent s'il en reste un libre à la fin du chrono.</p>
         <h4>Capture</h4>
-        <p id="aide-capture">Un chasseur qui trouve un fugitif tout près de lui le capture. Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir ».</p>
+        <p>Un chasseur qui reste tout près d'un fugitif quelques secondes le capture. Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir ».</p>
         <h4>Zone</h4>
         <p>Reste dans le cercle. Il rétrécit progressivement ; le prochain apparaît en pointillés. Dehors, tu as un court délai pour revenir.</p>
         <h4>Révélations</h4>
@@ -354,26 +444,20 @@
   </div>
 
   <div id="admin-modal" class="overlay">
-    <div class="card glass card-admin">
+    <div class="card glass" style="max-width:430px;">
       <div class="card-haut">
-        <div class="card-tete"><h3>Réglages</h3><button class="btn-fermer" onclick="fermerModal('admin-modal')" aria-label="Fermer">✕</button></div>
+        <div class="card-tete"><h3>Tableau de bord</h3><button class="btn-fermer" onclick="fermerModal('admin-modal')" aria-label="Fermer">✕</button></div>
         <div class="tabs">
           <button class="btn-center actif" data-t="joueurs" onclick="onglet('joueurs')">Joueurs</button>
-          <button class="btn-center" data-t="reglages" onclick="onglet('reglages')">Paramètres</button>
+          <button class="btn-center" data-t="reglages" onclick="onglet('reglages')">Réglages</button>
           <button class="btn-center" data-t="journal" onclick="onglet('journal')">Journal</button>
           <button class="btn-center" data-t="partie" onclick="onglet('partie')">Partie</button>
         </div>
       </div>
-      <div class="admin-corps" id="admin-corps">
       <div class="aide" id="onglet-joueurs"></div>
       <div class="aide" id="onglet-reglages" style="display:none;">
-        <div class="groupe-titre" style="margin-top:2px;">Longueur de la partie</div>
-        <div class="duree-bloc">
-          <div class="duree-tete"><b id="duree-valeur">Chasse 1 h</b></div>
-          <input type="range" id="duree-slider" min="15" max="180" step="5" value="60" aria-label="Durée de la chasse" />
-          <div class="duree-bornes"><span>15 min</span><span>3 h</span></div>
-          <div class="champ-aide" id="duree-note" style="padding-top:6px;"></div>
-        </div>
+        <div class="groupe-titre" style="margin-top:2px;">Préréglages</div>
+        <div class="mini-row" id="reglages-presets"></div>
         <div id="reglages-form">Chargement des réglages…</div>
         <div class="sticky-save">
           <div class="actions-row">
@@ -384,15 +468,10 @@
       </div>
       <div class="aide" id="onglet-journal" style="display:none;"></div>
       <div class="aide" id="onglet-partie" style="display:none;">
-        <div class="groupe-titre" id="titre-carte" style="margin-top:2px;display:none;">Carte</div>
+        <div class="groupe-titre" style="margin-top:2px;">Carte</div>
         <button id="btn-traces" class="btn-center" style="display:none;width:100%;" onclick="basculerTraces()">Traces</button>
-        <div class="groupe-titre" id="titre-fin" style="margin-top:2px;display:none;">Fin de partie</div>
-        <button id="btn-terminer" class="btn-reset" style="display:none;width:100%;margin-bottom:8px;" onclick="terminerPartie()">Terminer la partie</button>
-        <button id="btn-retour-salon-admin" class="btn-start" style="display:none;width:100%;margin-bottom:8px;" onclick="retourSalon()">Retour au salon</button>
-        <div class="groupe-titre" style="margin-top:2px;">Zone de danger</div>
-        <div class="champ-aide" style="padding-bottom:8px;">Efface la partie en cours et recrée un nouveau salon avec un nouveau code. Tous les joueurs sont renvoyés à l'écran de connexion.</div>
+        <div class="groupe-titre">Zone de danger</div>
         <button id="btn-reset" class="btn-reset" style="display:none;width:100%;" onclick="reinitialiserPartie()">Réinitialiser la partie</button>
-      </div>
       </div>
     </div>
   </div>
@@ -419,10 +498,9 @@
       <div class="salon-head">
         <div class="salon-titre">Salon</div>
         <div id="salon-code" class="pill" style="display:none;cursor:pointer;" onclick="ouvrirInvitation()"></div>
-        <button id="btn-aide-salon" class="btn-aide-bis" onclick="ouvrirModal('aide-modal')" aria-label="Aide">?</button>
       </div>
       <div class="prog">
-        <div class="prog-txt"><span id="prog-lib">Prêts</span><b id="prog-n">0/0</b></div>
+        <div class="prog-txt"><span>Prêts</span><b id="prog-n">0/0</b></div>
         <div class="prog-bar"><div id="prog-fill"></div></div>
       </div>
       <div id="salon-attente" class="attente"></div>
@@ -440,17 +518,16 @@
       <span id="gps-badge" onclick="recentrer()" style="cursor:pointer;" title="Recentrer la carte sur moi"><span class="dot" id="gps-dot"></span><span id="gps-texte">GPS…</span></span>
       <span id="fugitifs">Fugitifs libres : 0</span>
     </div>
-    <div class="actions-row">
+    <div class="actions-row" id="row-actions">
       <button id="btn-fin" class="btn-center" style="display:none;" onclick="ouvrirModal('fin-modal')">Résumé</button>
       <button id="btn-trahir" class="btn-trahir" style="display:none;" onclick="envoyerAction({action: 'trahir'})">Trahir</button>
-      <button id="btn-capturer" class="btn-capturer" style="display:none;" onclick="envoyerAction({action: 'capturer'})">Capturer</button>
     </div>
     <div class="actions-row">
       <button id="btn-pret" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'pret'})">Je suis prêt</button>
     </div>
-    <div class="actions-row">
+    <div class="actions-row" id="row-admin">
       <button id="btn-pause" class="btn-reset" style="display:none;" onclick="envoyerAction({action: 'pause'})">Pause</button>
-      <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirDashboard()">Réglages</button>
+      <button id="btn-joueurs" class="btn-center" style="display:none;" onclick="ouvrirDashboard()">Gérer</button>
       <button id="btn-abandon" class="btn-center" style="display:none;" onclick="abandonner()">Abandon</button>
     </div>
   </div>
@@ -534,30 +611,6 @@
       vibrationsActives = !vibrationsActives; localStorage.setItem("manhunt_vibr", vibrationsActives ? "1" : "0");
       $("btn-vibr").innerText = "Vibrations : " + (vibrationsActives ? "oui" : "non"); vibrer("zone");
     }
-    // Balayer une notification vers le haut la fait disparaître (sinon elle repart toute seule)
-    function rendreGlissable(el) {
-      let y0 = null, dy = 0;
-      el.addEventListener("pointerdown", (e) => {
-        y0 = e.clientY; dy = 0; el.style.transition = "none";
-        try { el.setPointerCapture(e.pointerId); } catch (_) {}
-      });
-      el.addEventListener("pointermove", (e) => {
-        if (y0 === null) return;
-        dy = Math.min(0, e.clientY - y0);   // uniquement vers le haut
-        el.style.transform = `translateY(${dy}px)`;
-        el.style.opacity = String(Math.max(0.25, 1 + dy / 140));
-      });
-      const fin = () => {
-        if (y0 === null) return;
-        const parti = dy < -35;
-        y0 = null;
-        el.style.transition = "transform .2s ease, opacity .2s ease";
-        if (parti) { el.style.transform = "translateY(-140%)"; el.style.opacity = "0"; setTimeout(() => el.remove(), 200); }
-        else { el.style.transform = ""; el.style.opacity = ""; }
-      };
-      el.addEventListener("pointerup", fin);
-      el.addEventListener("pointercancel", fin);
-    }
     function afficherToast(message, critique = false, vib = null) {
       const conteneur = $("toasts");
       while (conteneur.children.length >= 4) conteneur.firstChild.remove();
@@ -565,7 +618,6 @@
       el.className = "toast" + (critique ? " critique" : "");
       el.textContent = message;
       conteneur.appendChild(el);
-      rendreGlissable(el);
       if (vib) vibrer(vib); else if (critique) vibrer();
       setTimeout(() => el.remove(), critique ? 8000 : 3500);
     }
@@ -623,12 +675,6 @@
     function zoomJeu() { return cercleZone ? Math.max(14, Math.min(17, map.getBoundsZoom(cercleZone.getBounds()))) : 15; }
     function recentrer() { if (carteOK && dernierePos) map.setView([dernierePos.lat, dernierePos.lon], zoomJeu()); }
     function reinitialiserPartie() { if (confirm("Réinitialiser la partie en cours et créer un nouveau salon ?")) envoyerAction({ action: "reset" }); }
-    function terminerPartie() {
-      if (!confirm("Terminer la partie maintenant pour tout le monde ?")) return;
-      fermerModal("admin-modal"); envoyerAction({ action: "terminer" });
-    }
-    function retourAttente() { fermerModal("fin-modal"); envoyerAction({ action: "retour_attente" }); }
-    function retourSalon() { fermerModal("admin-modal"); fermerModal("fin-modal"); envoyerAction({ action: "retour_salon" }); }
     function abandonner() { if (confirm("Abandonner la partie ?")) envoyerAction({ action: "abandon" }); }
     function activerInterfaceAdmin(codePartie) {
       $("btn-reset").style.display = "block";
@@ -733,6 +779,11 @@
     // ------------------------------------------------------------------
     // Affichage de l'état
     // ------------------------------------------------------------------
+    const OBJECTIFS = {
+      chasseur: "Approche un fugitif pour le capturer automatiquement.",
+      fugitif: "Reste libre et dans la zone jusqu'à la fin du chrono.",
+      corrompu: "Traître secret : fais comme si de rien n'était et utilise « Trahir ».",
+    };
     const STATUTS = { en_attente: "en attente", en_jeu: "en jeu", averti: "HORS ZONE", capture: "capturé", elimine: "éliminé", deconnecte: "déconnecté", abandonne: "abandon" };
     const GPS_LIB = { ok: "GPS ok", faible: "GPS faible", ancien: "GPS ancien", perdu: "GPS perdu", attente: "GPS en attente" };
 
@@ -759,17 +810,12 @@
     }
 
     // ------------------------------------------------------------------
-    // Réglages de l'organisateur
+    // Tableau de bord organisateur
     // ------------------------------------------------------------------
     function onglet(n) {
       ["joueurs", "reglages", "journal", "partie"].forEach((x) => { $("onglet-" + x).style.display = x === n ? "block" : "none"; });
       document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("actif", b.dataset.t === n));
-      $("admin-corps").scrollTop = 0;
     }
-    // Tant qu'un doigt est sur la liste, on ne la reconstruit pas (sinon le défilement s'arrête)
-    let doigtSurAdmin = false;
-    $("admin-corps").addEventListener("touchstart", () => { doigtSurAdmin = true; }, { passive: true });
-    ["touchend", "touchcancel"].forEach((ev) => $("admin-corps").addEventListener(ev, () => { setTimeout(() => { doigtSurAdmin = false; }, 500); }, { passive: true }));
     // Toucher en dehors d'une fenêtre la ferme
     document.querySelectorAll(".overlay").forEach((o) => o.addEventListener("click", (e) => { if (e.target === o) fermerModal(o.id); }));
     function mini(texte, action, danger, confirmation) {
@@ -820,16 +866,15 @@
         noeuds.push(bloc);
       });
       zone.replaceChildren(...noeuds);
-      if (champsReglages.chasse_min) champsReglages.chasse_min.input.addEventListener("input", syncDureeDepuisChamps);
+      $("reglages-presets").replaceChildren(...schemaReglages.presets.map((p) => {
+        const b = document.createElement("button"); b.className = "mini"; b.textContent = p.nom; b.onclick = () => appliquerPreset(p); return b;
+      }));
       majEtatChamps();
     }
     // Verrouille / déverrouille selon la phase (sans toucher aux valeurs que l'organisateur est en train de saisir)
     function majEtatChamps() {
       if (!schemaReglages) return;
       const salon = phaseCourante === "PREPARATION", fin = phaseCourante === "FIN";
-      const curseurOK = salon && !fin;
-      $("duree-slider").disabled = !curseurOK;
-      $("duree-note").textContent = curseurOK ? "" : "Modifiable dans le salon, avant le lancement. En partie, ajuste les valeurs une par une ci-dessous.";
       const cur = dernierAdmin && dernierAdmin.reglages;
       Object.values(champsReglages).forEach(({ c, input, tag }) => {
         const verrou = c.quand === "salon" && !salon;
@@ -845,7 +890,6 @@
         if (!(cle in r)) return;
         if (c.type === "bool") input.checked = !!r[cle]; else input.value = r[cle];
       });
-      syncDuree(r);
       majEtatChamps();
       reglagesRemplis = true;
     }
@@ -854,45 +898,12 @@
       if (!ch || ch.input.disabled) return;
       if (ch.c.type === "bool") ch.input.checked = !!v; else ch.input.value = v;
     }
-    // Curseur « longueur de la partie » : règle d'un coup la chasse, l'avance, la zone, les révélations et le rétrécissement.
-    // Points de repère [chasse min, avance min, zone m, révélation min] ; entre deux repères on interpole.
-    const ANCRES_DUREE = [[15, 2, 400, 2], [30, 3, 500, 3], [60, 5, 800, 5], [90, 10, 1500, 7], [120, 12, 1800, 8], [180, 15, 2500, 10]];
-    function reglagesPourDuree(m) {
-      let i = 0;
-      while (i < ANCRES_DUREE.length - 2 && m > ANCRES_DUREE[i + 1][0]) i++;
-      const a = ANCRES_DUREE[i], b = ANCRES_DUREE[i + 1];
-      const k = Math.max(0, Math.min(1, (m - a[0]) / (b[0] - a[0])));
-      const mix = (x, y, pas) => Math.round((x + (y - x) * k) / pas) * pas;
-      return { chasse_min: m, avance_min: mix(a[1], b[1], 0.5), diametre_m: mix(a[2], b[2], 50), revelation_min: mix(a[3], b[3], 0.5) };
-    }
-    function formatMin(m) {
-      if (m < 60) return String(m).replace(".", ",") + " min";
-      const h = Math.floor(m / 60), r = Math.round((m - h * 60) * 10) / 10;
-      return h + " h" + (r ? " " + (r < 10 ? "0" : "") + String(r).replace(".", ",") : "");
-    }
-    function afficherDuree(chasse, avance, diam) {
-      $("duree-valeur").textContent = "Chasse " + formatMin(chasse);
-    }
-    function appliquerDuree(m) {
-      const v = reglagesPourDuree(m);
-      afficherDuree(m, v.avance_min, v.diametre_m);
-      Object.entries(v).forEach(([cle, val]) => mettreValeur(cle, val));
-    }
-    function syncDuree(r) {
-      $("duree-slider").value = Math.max(15, Math.min(180, Math.round(r.chasse_min / 5) * 5));
-      afficherDuree(r.chasse_min, r.avance_min, r.diametre_m);
-    }
-    $("duree-slider").addEventListener("input", (e) => appliquerDuree(parseInt(e.target.value, 10)));
-    // Remet le curseur d'accord avec la valeur du champ « Durée de la chasse » (après « Par défaut » ou une saisie à la main)
-    function syncDureeDepuisChamps() {
-      const ch = champsReglages.chasse_min;
-      if (!ch) return;
-      const m = parseFloat(ch.input.value);
-      if (Number.isFinite(m)) syncDuree({ chasse_min: m });
+    function appliquerPreset(p) {
+      Object.entries(p.valeurs).forEach(([cle, v]) => mettreValeur(cle, v));
+      afficherToast(`Préréglage « ${p.nom} » rempli. Touche Enregistrer pour l'appliquer.`);
     }
     function reglagesParDefaut() {
       Object.entries(champsReglages).forEach(([cle, { c }]) => mettreValeur(cle, c.defaut));
-      syncDureeDepuisChamps();
       afficherToast("Valeurs par défaut remplies. Touche Enregistrer pour les appliquer.");
     }
     function envoyerReglages() {
@@ -918,8 +929,8 @@
       if (schemaReglages) { if (!reglagesRemplis) remplirReglages(); else majEtatChamps(); }
       const salon = phaseCourante === "PREPARATION", fin = phaseCourante === "FIN";
       // Joueurs (on ne reconstruit que si quelque chose a changé : sinon les boutons bougent sous le doigt)
-      const sig = JSON.stringify([a.roster.map((j) => ({ ...j, precision_m: j.precision_m === null ? null : Math.round(j.precision_m / 10) })), a.equipes_manuelles, phaseCourante]);
-      if (sig !== signatures.joueurs && !doigtSurAdmin) {
+      const sig = JSON.stringify([a.roster, a.equipes_manuelles, phaseCourante]);
+      if (sig !== signatures.joueurs) {
         signatures.joueurs = sig;
         const blocs = a.roster.map((j) => {
           const bloc = document.createElement("div"); bloc.className = "roster-bloc";
@@ -946,15 +957,12 @@
           if (info.textContent) blocs.push(info);
           if (a.equipes_manuelles) { const r = document.createElement("div"); r.className = "mini-row"; r.appendChild(mini("Revenir au tirage au sort", { action: "tirage" }, false)); blocs.push(r); }
         }
-        const stP = $("admin-corps").scrollTop;
         $("onglet-joueurs").replaceChildren(...blocs);
-        $("admin-corps").scrollTop = stP;
       }
       // Journal
       const sj = JSON.stringify(a.journal.map((e) => e.ts + e.txt));
-      if (sj !== signatures.journal && !doigtSurAdmin) {
+      if (sj !== signatures.journal) {
         signatures.journal = sj;
-        const stJ = $("admin-corps").scrollTop;
         $("onglet-journal").replaceChildren(...a.journal.slice().reverse().map((e) => {
           const l = document.createElement("div"); l.className = "journal-ligne";
           const h = document.createElement("span"); h.className = "h"; h.textContent = new Date(e.ts * 1000).toLocaleTimeString("fr-FR");
@@ -962,10 +970,8 @@
           l.append(h, t); return l;
         }));
         if (!a.journal.length) $("onglet-journal").textContent = "Rien pour l'instant.";
-        $("admin-corps").scrollTop = stJ;
       }
       $("btn-traces").style.display = a.peut_traces ? "block" : "none";
-      $("titre-carte").style.display = a.peut_traces ? "block" : "none";
       if (carteOK) majObservateur(a.positions);
     }
 
@@ -1028,19 +1034,15 @@
     function statutTexte(j) {
       if (j.observateur) return "Observe";
       if (!j.connecte) return "Hors ligne";
-      if (j.lit_resume) return (phaseCourante === "FIN" && j.organisateur) ? "Pas encore là" : "Lit le résumé";
-      if (phaseCourante === "FIN") return "Au salon";
       return j.pret ? "Prêt ✓" : "Pas prêt";
     }
-    // « Prêt » dans le salon ; « déjà revenu au salon » pendant l'attente de l'organisateur après la fin d'une partie
-    function estOk(j) { return phaseCourante === "FIN" ? !j.lit_resume : !!j.pret; }
     function bouton(texte, cls, action) { const b = el("button", cls, texte); b.onclick = (e) => { e.stopPropagation(); envoyerAction(action); }; return b; }
     function carteJoueur(j, duo, peutDuo) {
-      const c = el("div", "carte" + (estOk(j) ? " pret" : "") + (j.connecte ? "" : " hors") + (j.moi ? " moi" : ""));
+      const c = el("div", "carte" + (j.pret ? " pret" : "") + (j.connecte ? "" : " hors") + (j.moi ? " moi" : ""));
       if (!pidsVus.has(j.pid)) c.classList.add("nouveau");
-      if (estOk(j) && !pretsVus.has(j.pid)) c.classList.add("pop");
+      if (j.pret && !pretsVus.has(j.pid)) c.classList.add("pop");
       c.append(avatar(j), el("div", "nom", j.nom + (j.organisateur ? " ★" : "") + (j.moi ? " (toi)" : "")), el("div", "statut", statutTexte(j)));
-      if (j.moi && !j.observateur && phaseCourante !== "FIN") { c.classList.add("cliquable"); c.onclick = () => envoyerAction({ action: "pret" }); }
+      if (j.moi && !j.observateur) { c.classList.add("cliquable"); c.onclick = () => envoyerAction({ action: "pret" }); }
       if (peutDuo && !j.moi && !j.observateur) {
         if (duo.recues.some((r) => r.pid === j.pid)) c.appendChild(bouton("Accepter son duo", "mini ok", { action: "duo_repondre", pid: j.pid, accepte: true }));
         else if (duo.envoyee && duo.envoyee.pid === j.pid) c.appendChild(el("div", "statut", "Invitation envoyée…"));
@@ -1052,10 +1054,9 @@
       const l = el("div", "duo-ligne" + (moi ? " moi" : "")); l.style.setProperty("--duo", couleur);
       if (!pidsVus.has(a.pid) && !pidsVus.has(b.pid)) l.classList.add("nouveau");
       const av = el("div", "duo-avatars"); av.append(avatar(a), avatar(b));
-      const prets = [a, b].filter((x) => x.pret).length, lecteurs = [a, b].filter((x) => x.lit_resume).length;
-      const etatDuo = lecteurs === 2 ? "Lisent encore le résumé" : lecteurs === 1 ? "1 lit encore le résumé" : (prets === 2 ? "Duo prêt ✓" : `${prets}/2 prêts`);
+      const prets = [a, b].filter((x) => x.pret).length;
       const info = el("div", "duo-info");
-      info.append(el("div", "duo-noms", `${a.nom} & ${b.nom}`), el("div", "duo-etat", etatDuo));
+      info.append(el("div", "duo-noms", `${a.nom} & ${b.nom}`), el("div", "duo-etat", prets === 2 ? "Duo prêt ✓" : `${prets}/2 prêts`));
       l.append(av, info);
       if (moi) l.appendChild(bouton("Quitter", "mini danger", { action: "duo_quitter" }));
       return l;
@@ -1063,18 +1064,15 @@
     function rendreSalon(data, bas) {
       const duo = bas.duo || { mode: false, actif: false, recues: [], envoyee: null, partenaire: null, seuls: 0, nb: 0, min: 4 };
       const att = $("salon-attente");
-      if (phaseCourante === "FIN") { att.className = "attente"; att.textContent = "En attente de l'organisateur…"; }
-      else if (bas.lancement_dans !== null && bas.lancement_dans !== undefined) { att.className = "attente go"; att.textContent = `Départ dans ${bas.lancement_dans} s`; }
+      if (bas.lancement_dans !== null && bas.lancement_dans !== undefined) { att.className = "attente go"; att.textContent = `Départ dans ${bas.lancement_dans} s`; }
       else { att.className = "attente"; const r = bas.attente_lancement; att.textContent = (bas.est_admin && r && !/^Pas encore prêts/.test(r)) ? r : ""; }
-      const sig = JSON.stringify([data.salon, bas.duo, data.reglages, bas.est_admin, bas.observateur, bas.code_partie, phaseCourante]);
+      const sig = JSON.stringify([data.salon, bas.duo, data.reglages, bas.est_admin, bas.observateur, bas.code_partie]);
       if (sig === signatures.salon) return;
       signatures.salon = sig;
       const joueurs = data.salon, parPid = new Map(joueurs.map((j) => [j.pid, j]));
       const participants = joueurs.filter((j) => !j.observateur);
-      const attente = phaseCourante === "FIN";   // retour au salon en attendant l'organisateur : seuls les joueurs comptent
-      const requis = attente ? participants.filter((j) => !j.organisateur) : participants;   // sinon l'organisateur aussi (sauf s'il observe)
-      const prets = requis.filter(estOk).length;
-      $("prog-lib").textContent = attente ? "Au salon" : "Prêts";
+      const requis = participants;   // l'organisateur doit aussi se mettre prêt (sauf s'il observe)
+      const prets = requis.filter((j) => j.pret).length;
 
       $("prog-n").textContent = `${prets}/${requis.length}`;
       $("prog-fill").style.width = (requis.length ? Math.round(100 * prets / requis.length) : 0) + "%";
@@ -1118,7 +1116,7 @@
       }
       $("salon-duos").replaceChildren(...sections);
 
-      joueurs.forEach((j) => { pidsVus.add(j.pid); if (estOk(j)) pretsVus.add(j.pid); else pretsVus.delete(j.pid); });
+      joueurs.forEach((j) => { pidsVus.add(j.pid); if (j.pret) pretsVus.add(j.pid); else pretsVus.delete(j.pid); });
     }
 
     // Flèche vers le centre de la zone quand on est dehors ou près du bord (carte orientée nord : la flèche suit la carte)
@@ -1136,16 +1134,15 @@
     }
 
     function afficherEtat(data) {
-      // un joueur qui n'est pas encore revenu au salon garde son écran de fin, même si l'organisateur a déjà rouvert le salon
-      const haut = data.haut_ecran, bas = data.bas_ecran, phase = bas.lecture_resume ? "FIN" : haut.phase_code;
+      const haut = data.haut_ecran, bas = data.bas_ecran, phase = haut.phase_code;
       const actif = haut.phase_active_code;
       phaseCourante = phase;
 
       const min = Math.floor(haut.temps_restant_sec / 60), sec = String(haut.temps_restant_sec % 60).padStart(2, "0");
       $("timer").innerText = `${min}:${sec}`;
       $("timer").className = phase === "EN_PAUSE" ? "pause" : (phase === "FIN" ? "fin" : "");
-      $("phase").innerText = bas.lecture_resume ? "Fin de partie" : haut.etat_partie;
-      $("next-event").textContent = (haut.prochain_evenement || "").split(" · ").join("\n");   // une info par ligne
+      $("phase").innerText = haut.etat_partie;
+      $("next-event").innerText = haut.prochain_evenement;
 
       // Rôle + objectif
       const role = bas.mon_role;
@@ -1164,14 +1161,14 @@
       const salonOuvert = phase === "PREPARATION";
       $("fugitifs").style.display = salonOuvert ? "none" : "";
       $("timer").style.display = salonOuvert ? "none" : "";
-      $("next-event").style.display = (!salonOuvert && ["AVANCE_FUGITIFS", "CHASSE"].includes(actif) && phase !== "EN_PAUSE") ? "block" : "none";
+      $("next-event").style.display = "none";
       $("phase").style.display = salonOuvert ? "none" : "";
-      $("top-bar").classList.toggle("en-salon", salonOuvert);
+      $("top-bar").classList.toggle("salon", salonOuvert);
       $("btn-fin").style.display = phase === "FIN" ? "block" : "none";
       $("role-row").style.display = (bas.mon_role || bas.observateur) ? "flex" : "none";
       const rg = data.reglages;
       if (rg && rg.revelation_min) revMin = rg.revelation_min;
-      if (rg && rg.avance_min !== undefined) $("aide-reglages").textContent = `Avance ${rg.avance_min} min · chasse ${rg.chasse_min} min · zone ${rg.diametre_m} m · ${rg.proportion_pct} % de chasseurs · révélation GPS toutes les ${rg.revelation_min} min${rg.evenements ? " · événements aléatoires" : ""}.`;
+      if (rg && rg.avance_min !== undefined) $("aide-reglages").textContent = `Avance ${rg.avance_min} min · chasse ${rg.chasse_min} min · zone ${rg.diametre_m} m · ${rg.proportion_pct} % de chasseurs · révélation GPS toutes les ${rg.revelation_min} min (cercle de ${rg.rayon_revelation_m} m)${rg.evenements ? " · événements aléatoires" : ""}.`;
 
       // GPS
       const g = bas.gps || { etat: "attente" };
@@ -1204,32 +1201,17 @@
         btnTrahir.innerText = att > 0 ? `Trahir (${att}s)` : "Trahir";
         btnTrahir.disabled = att > 0;
       }
-      const btnCap = $("btn-capturer");
-      const peutCapturer = bas.mon_role === "chasseur" && phase === "CHASSE" && joueurActif && bas.capture_mode === "bouton";
-      btnCap.style.display = peutCapturer ? "block" : "none";
-      if (peutCapturer) {
-        const w = bas.capture_attente_sec || 0;
-        btnCap.innerText = w > 0 ? `Capturer (${w}s)` : "Capturer";
-        btnCap.disabled = w > 0;
-      }
-      $("aide-capture").textContent = (bas.capture_mode === "auto"
-        ? "Un chasseur qui reste tout près d'un fugitif quelques secondes le capture automatiquement."
-        : "Un chasseur qui trouve un fugitif tout près de lui appuie sur « Capturer ».")
-        + " Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir ».";
 
       // Salon (visible de tous avant le lancement)
-      const salonAttente = phase === "FIN" && !bas.est_admin && !!bas.retour_demande && !!data.salon;
       const salon = $("salon");
-      if ((phase === "PREPARATION" && data.salon) || salonAttente) { salon.style.display = "flex"; rendreSalon(data, bas); }
+      if (phase === "PREPARATION" && data.salon) { salon.style.display = "flex"; rendreSalon(data, bas); }
       else { salon.style.display = "none"; signatures.salon = null; pidsVus.clear(); pretsVus.clear(); }
 
       // Bouton « prêt » (joueurs, dans le salon)
       const btnPret = $("btn-pret");
-      btnPret.style.display = ((phase === "PREPARATION" && !bas.observateur) || salonAttente) ? "block" : "none";
-      btnPret.innerText = salonAttente ? "En attente de l'organisateur" : (bas.pret ? "Prêt ✓" : "Je suis prêt");
-      btnPret.className = (salonAttente || bas.pret) ? "btn-center" : "btn-start";
-      btnPret.disabled = salonAttente;
-      $("btn-retour-attente").style.display = (phase === "FIN" && !bas.est_admin && !bas.retour_demande) ? "block" : "none";
+      btnPret.style.display = (phase === "PREPARATION" && !bas.observateur) ? "block" : "none";
+      btnPret.innerText = bas.pret ? "Prêt ✓" : "Je suis prêt";
+      btnPret.className = bas.pret ? "btn-center" : "btn-start";
 
       // Organisateur
       if (bas.est_admin) {
@@ -1237,24 +1219,13 @@
         const btnPause = $("btn-pause");
         btnPause.style.display = enJeu || phase === "EN_PAUSE" ? "block" : "none";
         btnPause.innerText = phase === "EN_PAUSE" ? "Reprendre" : "Pause";
-        $("btn-terminer").style.display = enJeu ? "block" : "none";
-        ["btn-retour-salon", "btn-retour-salon-admin"].forEach((id) => { $(id).style.display = phase === "FIN" ? "block" : "none"; });
-        $("titre-fin").style.display = (enJeu || phase === "FIN") ? "block" : "none";
-        const joueursSalon = (data.salon || []).filter((j) => !j.organisateur && !j.observateur);
-        const libRetour = "Retour au salon" + (phase === "FIN" && joueursSalon.length ? ` · ${joueursSalon.filter((j) => !j.lit_resume).length}/${joueursSalon.length} au salon` : "");
-        ["btn-retour-salon", "btn-retour-salon-admin"].forEach((id) => { $(id).textContent = libRetour; });
         if (data.admin) rendreDashboard(data.admin);
       } else if (adminActif) {
         // Cet appareil n'est plus l'organisateur (le PIN a été utilisé ailleurs) : on retire les commandes
         adminActif = false;
-        ["btn-pause", "btn-joueurs", "btn-reset", "btn-traces", "btn-terminer", "btn-retour-salon", "btn-retour-salon-admin", "titre-fin"].forEach((id) => { $(id).style.display = "none"; });
+        ["btn-pause", "btn-joueurs", "btn-reset", "btn-traces"].forEach((id) => { $(id).style.display = "none"; });
       }
 
-      if (phase !== "FIN" && finAffichee) {
-        finAffichee = false; fermerModal("fin-modal");
-        if (carteOK) { traceCouches.forEach((c) => map.removeLayer(c)); traceCouches = []; }
-        $("btn-fin-trajets").innerText = "Voir les trajets";
-      }
       if (phase === "FIN" && !finAffichee) {
         finAffichee = true;
         $("fin-texte").innerText = `Vainqueurs : ${bas.gagnant || "-"}\n${bas.motif_fin || ""}`;
