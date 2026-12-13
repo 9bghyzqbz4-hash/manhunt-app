@@ -375,11 +375,30 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
     }
+
+    /* ===== Correctifs v3 : bouton ?, fenêtre Réglages, curseur ===== */
+    #btn-aide { position: fixed; z-index: 600; right: 14px; top: calc(20px + env(safe-area-inset-top)); width: 44px; height: 44px; min-height: 44px; flex: none; border-radius: 50%; padding: 0; font-size: 20px; font-weight: 600; color: var(--blue); }
+    #top-bar { min-height: 56px; padding-right: 70px; }
+    #top-bar.salon { padding: 0; }
+    #admin-modal .card { display: flex; flex-direction: column; padding: 0; overflow: hidden; text-align: left; height: min(88dvh, 760px); max-height: 88dvh; }
+    #admin-modal .card-haut { position: static; flex: none; margin: 0; padding: 20px 20px 10px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    #admin-modal .sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 20px 20px; }
+    #admin-modal .sheet-foot { flex: none; padding: 12px 20px calc(14px + env(safe-area-inset-bottom)); border-top: .5px solid var(--sep); }
+    .slider-bloc { display: flex; align-items: center; gap: 14px; padding: 6px 0 2px; }
+    .slider-val { flex: none; min-width: 66px; text-align: right; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; width: 100%; height: 32px; margin: 0; background: transparent; }
+    input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--blue) var(--p, 50%), var(--fill) var(--p, 50%)); }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.28), 0 0 0 .5px rgba(0,0,0,.1); }
+    input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--fill); }
+    input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--blue); }
+    input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: none; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.28); }
+    input[type=range]:disabled { opacity: .4; }
   </style>
 </head>
 <body>
 
   <div id="toasts"></div>
+  <button id="btn-aide" class="glass" onclick="ouvrirModal('aide-modal')" aria-label="Aide">?</button>
 
   <div id="login-modal">
     <h2>Manhunt</h2>
@@ -412,6 +431,7 @@
       <p id="fin-texte"></p>
       <div class="aide" id="fin-stats"></div>
       <button class="btn-start" id="btn-fin-trajets" style="width:100%;margin-bottom:8px;" onclick="voirTrajets()">Voir les trajets</button>
+      <button id="btn-retour-salon" class="btn-start" style="width:100%;margin-bottom:8px;" onclick="retourSalon()">Retour au salon</button>
       <button class="btn-center" style="width:100%;" onclick="fermerModal('fin-modal')">Fermer</button>
     </div>
   </div>
@@ -425,7 +445,7 @@
         <h4>But</h4>
         <p>Les chasseurs capturent tous les fugitifs. Les fugitifs gagnent s'il en reste un libre à la fin du chrono.</p>
         <h4>Capture</h4>
-        <p>Un chasseur qui reste tout près d'un fugitif quelques secondes le capture. Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir ».</p>
+        <p id="aide-capture">Un chasseur tout près d'un fugitif le capture. Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir ».</p>
         <h4>Zone</h4>
         <p>Reste dans le cercle. Il rétrécit progressivement ; le prochain apparaît en pointillés. Dehors, tu as un court délai pour revenir.</p>
         <h4>Révélations</h4>
@@ -446,32 +466,40 @@
   <div id="admin-modal" class="overlay">
     <div class="card glass" style="max-width:430px;">
       <div class="card-haut">
-        <div class="card-tete"><h3>Tableau de bord</h3><button class="btn-fermer" onclick="fermerModal('admin-modal')" aria-label="Fermer">✕</button></div>
+        <div class="card-tete"><h3>Réglages</h3><button class="btn-fermer" onclick="fermerModal('admin-modal')" aria-label="Fermer">✕</button></div>
         <div class="tabs">
           <button class="btn-center actif" data-t="joueurs" onclick="onglet('joueurs')">Joueurs</button>
-          <button class="btn-center" data-t="reglages" onclick="onglet('reglages')">Réglages</button>
+          <button class="btn-center" data-t="reglages" onclick="onglet('reglages')">Paramètres</button>
           <button class="btn-center" data-t="journal" onclick="onglet('journal')">Journal</button>
           <button class="btn-center" data-t="partie" onclick="onglet('partie')">Partie</button>
         </div>
       </div>
-      <div class="aide" id="onglet-joueurs"></div>
-      <div class="aide" id="onglet-reglages" style="display:none;">
-        <div class="groupe-titre" style="margin-top:2px;">Préréglages</div>
-        <div class="mini-row" id="reglages-presets"></div>
-        <div id="reglages-form">Chargement des réglages…</div>
-        <div class="sticky-save">
-          <div class="actions-row">
-            <button class="btn-center" onclick="reglagesParDefaut()">Par défaut</button>
-            <button class="btn-start" onclick="envoyerReglages()">Enregistrer</button>
-          </div>
+      <div class="sheet-scroll">
+        <div class="aide" id="onglet-joueurs"></div>
+        <div class="aide" id="onglet-reglages" style="display:none;">
+          <div class="groupe-titre" style="margin-top:2px;">Longueur de la partie</div>
+          <div class="slider-bloc"><input type="range" id="duree-slider" min="15" max="180" step="5" value="60" oninput="curseurChange()"><div class="slider-val" id="duree-val">1 h</div></div>
+          <div class="champ-aide">Règle d'un coup la chasse, l'avance, la zone, les révélations et le rétrécissement. Tu peux ensuite ajuster chaque réglage ci-dessous.</div>
+          <div id="reglages-form">Chargement des réglages…</div>
+        </div>
+        <div class="aide" id="onglet-journal" style="display:none;"></div>
+        <div class="aide" id="onglet-partie" style="display:none;">
+          <div class="groupe-titre" id="titre-carte" style="margin-top:2px;display:none;">Carte</div>
+          <button id="btn-traces" class="btn-center" style="display:none;width:100%;" onclick="basculerTraces()">Traces</button>
+          <div class="groupe-titre">Fin de partie</div>
+          <div class="champ-aide">Terminer : tout le monde voit le résumé avec les stats, puis chacun retourne au salon quand il veut.</div>
+          <button id="btn-terminer" class="btn-reset" style="display:none;width:100%;" onclick="terminerPartie()">Terminer la partie</button>
+          <button id="btn-retour-admin" class="btn-start" style="display:none;width:100%;" onclick="retourSalon()">Retour au salon</button>
+          <div class="groupe-titre">Zone de danger</div>
+          <div class="champ-aide">Réinitialiser efface tout et crée un nouveau salon avec un nouveau code.</div>
+          <button id="btn-reset" class="btn-reset" style="display:none;width:100%;" onclick="reinitialiserPartie()">Réinitialiser la partie</button>
         </div>
       </div>
-      <div class="aide" id="onglet-journal" style="display:none;"></div>
-      <div class="aide" id="onglet-partie" style="display:none;">
-        <div class="groupe-titre" style="margin-top:2px;">Carte</div>
-        <button id="btn-traces" class="btn-center" style="display:none;width:100%;" onclick="basculerTraces()">Traces</button>
-        <div class="groupe-titre">Zone de danger</div>
-        <button id="btn-reset" class="btn-reset" style="display:none;width:100%;" onclick="reinitialiserPartie()">Réinitialiser la partie</button>
+      <div class="sheet-foot" id="foot-reglages" style="display:none;">
+        <div class="actions-row">
+          <button class="btn-center" onclick="reglagesParDefaut()">Par défaut</button>
+          <button class="btn-start" onclick="envoyerReglages()">Enregistrer</button>
+        </div>
       </div>
     </div>
   </div>
@@ -485,7 +513,6 @@
         <div id="phase">En attente</div>
       </div>
       <div id="next-event" style="display:none;"></div>
-      <button id="btn-aide" onclick="ouvrirModal('aide-modal')" aria-label="Aide">?</button>
     </div>
     <div id="conn-banner">Reconnexion…</div>
     <div id="zone-alerte"></div>
@@ -497,7 +524,7 @@
     <div class="salon-scroll">
       <div class="salon-head">
         <div class="salon-titre">Salon</div>
-        <div id="salon-code" class="pill" style="display:none;cursor:pointer;" onclick="ouvrirInvitation()"></div>
+        <div style="display:flex;gap:8px;align-items:center;flex:none;"><div id="salon-code" class="pill" style="display:none;cursor:pointer;" onclick="ouvrirInvitation()"></div><button id="btn-inviter" class="mini" style="display:none;flex:none;" onclick="ouvrirInvitation()">Inviter</button></div>
       </div>
       <div class="prog">
         <div class="prog-txt"><span>Prêts</span><b id="prog-n">0/0</b></div>
@@ -521,6 +548,7 @@
     <div class="actions-row" id="row-actions">
       <button id="btn-fin" class="btn-center" style="display:none;" onclick="ouvrirModal('fin-modal')">Résumé</button>
       <button id="btn-trahir" class="btn-trahir" style="display:none;" onclick="envoyerAction({action: 'trahir'})">Trahir</button>
+      <button id="btn-capturer" class="btn-capture" style="display:none;" onclick="envoyerAction({action: 'capturer'})">Capturer</button>
     </div>
     <div class="actions-row">
       <button id="btn-pret" class="btn-start" style="display:none;" onclick="envoyerAction({action: 'pret'})">Je suis prêt</button>
@@ -654,7 +682,16 @@
     }
     // --- Invitation : lien + QR code (le code de partie est déjà rempli chez ceux qui scannent) ---
     let lienInvitation = "";
-    function ouvrirInvitation() { envoyerAction({ action: "qr", base: location.origin }); }
+    function ouvrirInvitation() {
+      if (!codePartieAdmin) return afficherToast("Code indisponible, réessaie dans un instant.", true);
+      // on ouvre tout de suite avec le lien et le code ; le QR s'ajoute dès que le serveur l'envoie
+      lienInvitation = `${location.origin}/?code=${codePartieAdmin}`;
+      $("invite-qr").style.display = "none";
+      $("invite-lien").style.display = "block"; $("invite-lien").textContent = lienInvitation;
+      $("invite-code").textContent = codePartieAdmin;
+      ouvrirModal("invite-modal");
+      envoyerAction({ action: "qr", base: location.origin });
+    }
     function recevoirQR(d) {
       lienInvitation = d.lien || "";
       const img = $("invite-qr");
@@ -813,6 +850,7 @@
     // Tableau de bord organisateur
     // ------------------------------------------------------------------
     function onglet(n) {
+      $("foot-reglages").style.display = n === "reglages" ? "block" : "none";
       ["joueurs", "reglages", "journal", "partie"].forEach((x) => { $("onglet-" + x).style.display = x === n ? "block" : "none"; });
       document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("actif", b.dataset.t === n));
     }
@@ -866,15 +904,15 @@
         noeuds.push(bloc);
       });
       zone.replaceChildren(...noeuds);
-      $("reglages-presets").replaceChildren(...schemaReglages.presets.map((p) => {
-        const b = document.createElement("button"); b.className = "mini"; b.textContent = p.nom; b.onclick = () => appliquerPreset(p); return b;
-      }));
+      const chc = champsReglages.chasse_min;
+      if (chc) chc.input.addEventListener("input", () => synchroniserCurseur(parseFloat(chc.input.value)));
       majEtatChamps();
     }
     // Verrouille / déverrouille selon la phase (sans toucher aux valeurs que l'organisateur est en train de saisir)
     function majEtatChamps() {
       if (!schemaReglages) return;
       const salon = phaseCourante === "PREPARATION", fin = phaseCourante === "FIN";
+      $("duree-slider").disabled = !salon;
       const cur = dernierAdmin && dernierAdmin.reglages;
       Object.values(champsReglages).forEach(({ c, input, tag }) => {
         const verrou = c.quand === "salon" && !salon;
@@ -890,6 +928,8 @@
         if (!(cle in r)) return;
         if (c.type === "bool") input.checked = !!r[cle]; else input.value = r[cle];
       });
+      reglagesCaches = {};
+      synchroniserCurseur(r.chasse_min);
       majEtatChamps();
       reglagesRemplis = true;
     }
@@ -904,6 +944,8 @@
     }
     function reglagesParDefaut() {
       Object.entries(champsReglages).forEach(([cle, { c }]) => mettreValeur(cle, c.defaut));
+      reglagesCaches = { duree_reduction_min: REDUCTION_DEFAUT };
+      if (champsReglages.chasse_min) synchroniserCurseur(champsReglages.chasse_min.c.defaut);
       afficherToast("Valeurs par défaut remplies. Touche Enregistrer pour les appliquer.");
     }
     function envoyerReglages() {
@@ -920,10 +962,38 @@
         }
         if (v !== cur[cle]) valeurs[cle] = v;   // on n'envoie que ce qui a changé
       }
+      for (const [k, v] of Object.entries(reglagesCaches)) if (k in cur && v !== cur[k]) valeurs[k] = v;
       if (!Object.keys(valeurs).length) { fermerModal("admin-modal"); return afficherToast("Aucun réglage modifié."); }
       fermerApresReglages = true;
       if (!envoyerAction({ action: "reglages", valeurs })) { fermerApresReglages = false; afficherToast("Pas de connexion : réessaie dans un instant.", true); }
     }
+    // --- Curseur « longueur de la partie » : règle chasse, avance, zone, révélations et rétrécissement ---
+    let reglagesCaches = {};            // réglages que le curseur modifie mais qui ne sont pas affichés
+    const REDUCTION_DEFAUT = 5;
+    let enResume = false, codePartieAdmin = "";
+    function planLongueur(L) {
+      const q = (x, lo, hi) => Math.max(lo, Math.min(hi, Math.round(x * 2) / 2));
+      return {
+        chasse_min: L, avance_min: q(L / 12, 1, 30), revelation_min: q(L / 12, 1, 15), duree_reduction_min: q(L / 12, 0.5, 15),
+        diametre_m: Math.max(200, Math.min(3000, Math.round((300 + 8 * L) / 50) * 50)),
+      };
+    }
+    function synchroniserCurseur(L) {
+      if (!Number.isFinite(L)) return;
+      L = Math.max(15, Math.min(180, Math.round(L / 5) * 5));
+      const sl = $("duree-slider"); sl.value = L;
+      const h = Math.floor(L / 60), m = L % 60;
+      $("duree-val").textContent = h ? `${h} h${m ? String(m).padStart(2, "0") : ""}` : `${L} min`;
+      sl.style.setProperty("--p", ((L - 15) / 165 * 100).toFixed(1) + "%");
+    }
+    function curseurChange() {
+      const L = parseInt($("duree-slider").value, 10);
+      Object.entries(planLongueur(L)).forEach(([k, v]) => { if (champsReglages[k]) mettreValeur(k, v); else reglagesCaches[k] = v; });
+      synchroniserCurseur(L);
+    }
+    function terminerPartie() { if (confirm("Terminer la partie maintenant ? Tout le monde verra le résumé.")) { envoyerAction({ action: "terminer" }); fermerModal("admin-modal"); } }
+    function retourSalon() { envoyerAction({ action: "retour_attente" }); fermerModal("fin-modal"); fermerModal("admin-modal"); }
+
     function rendreDashboard(a) {
       dernierAdmin = a;
       if (schemaReglages) { if (!reglagesRemplis) remplirReglages(); else majEtatChamps(); }
@@ -972,6 +1042,7 @@
         if (!a.journal.length) $("onglet-journal").textContent = "Rien pour l'instant.";
       }
       $("btn-traces").style.display = a.peut_traces ? "block" : "none";
+      $("titre-carte").style.display = a.peut_traces ? "block" : "none";
       if (carteOK) majObservateur(a.positions);
     }
 
@@ -993,7 +1064,7 @@
     function basculerTraces() {
       fermerModal("admin-modal");
       if (traceCouches.length) { traceCouches.forEach((c) => map.removeLayer(c)); traceCouches = []; $("btn-traces").innerText = "Traces"; $("btn-fin-trajets").innerText = "Voir les trajets"; return; }
-      envoyerAction({ action: phaseCourante === "FIN" ? "trajets" : "historique" });
+      envoyerAction({ action: (enResume || phaseCourante === "FIN") ? "trajets" : "historique" });
     }
     function voirTrajets() { fermerModal("fin-modal"); basculerTraces(); }
     function dessinerTraces(h) {
@@ -1034,6 +1105,7 @@
     function statutTexte(j) {
       if (j.observateur) return "Observe";
       if (!j.connecte) return "Hors ligne";
+      if (j.lit_resume) return "Lit le résumé…";
       return j.pret ? "Prêt ✓" : "Pas prêt";
     }
     function bouton(texte, cls, action) { const b = el("button", cls, texte); b.onclick = (e) => { e.stopPropagation(); envoyerAction(action); }; return b; }
@@ -1061,12 +1133,17 @@
       if (moi) l.appendChild(bouton("Quitter", "mini danger", { action: "duo_quitter" }));
       return l;
     }
-    function rendreSalon(data, bas) {
+    function rendreSalon(data, bas, phase) {
       const duo = bas.duo || { mode: false, actif: false, recues: [], envoyee: null, partenaire: null, seuls: 0, nb: 0, min: 4 };
       const att = $("salon-attente");
       if (bas.lancement_dans !== null && bas.lancement_dans !== undefined) { att.className = "attente go"; att.textContent = `Départ dans ${bas.lancement_dans} s`; }
-      else { att.className = "attente"; const r = bas.attente_lancement; att.textContent = (bas.est_admin && r && !/^Pas encore prêts/.test(r)) ? r : ""; }
-      const sig = JSON.stringify([data.salon, bas.duo, data.reglages, bas.est_admin, bas.observateur, bas.code_partie]);
+      else {
+        att.className = "attente"; const r = bas.attente_lancement; const lisent = data.salon.filter((j) => j.lit_resume).length;
+        att.textContent = phase === "FIN" ? "En attente de l'organisateur…"
+          : (bas.est_admin && r && !/^Pas encore prêts/.test(r)) ? r
+          : (bas.est_admin && lisent ? `${lisent} joueur(s) lisent encore leur résumé.` : "");
+      }
+      const sig = JSON.stringify([data.salon, bas.duo, data.reglages, bas.est_admin, bas.observateur, bas.code_partie, phase]);
       if (sig === signatures.salon) return;
       signatures.salon = sig;
       const joueurs = data.salon, parPid = new Map(joueurs.map((j) => [j.pid, j]));
@@ -1078,7 +1155,9 @@
       $("prog-fill").style.width = (requis.length ? Math.round(100 * prets / requis.length) : 0) + "%";
       $("prog-fill").classList.toggle("complet", requis.length > 0 && prets === requis.length);
       const code = $("salon-code");
-      if (bas.est_admin && bas.code_partie) { code.style.display = "block"; code.textContent = bas.code_partie; } else code.style.display = "none";
+      const montrerCode = bas.est_admin && bas.code_partie;
+      if (montrerCode) { code.style.display = "block"; code.textContent = bas.code_partie; } else code.style.display = "none";
+      $("btn-inviter").style.display = montrerCode ? "block" : "none";
 
 
       const inv = [];
@@ -1158,13 +1237,19 @@
         $("objectif").innerText = infos.join(" · ");
       }
       $("fugitifs").innerText = `${bas.nombre_fugitifs_libres} fugitif${bas.nombre_fugitifs_libres > 1 ? "s" : ""} libre${bas.nombre_fugitifs_libres > 1 ? "s" : ""}`;
-      const salonOuvert = phase === "PREPARATION";
+      enResume = !!bas.lecture_resume && !!bas.stats_fin;
+      if (bas.code_partie) codePartieAdmin = bas.code_partie;
+      const montrerSalon = !!data.salon && !bas.lecture_resume && (phase === "PREPARATION" || phase === "FIN");
+      const salonOuvert = montrerSalon;
       $("fugitifs").style.display = salonOuvert ? "none" : "";
       $("timer").style.display = salonOuvert ? "none" : "";
       $("next-event").style.display = "none";
       $("phase").style.display = salonOuvert ? "none" : "";
       $("top-bar").classList.toggle("salon", salonOuvert);
-      $("btn-fin").style.display = phase === "FIN" ? "block" : "none";
+      $("btn-fin").style.display = enResume ? "block" : "none";
+      $("aide-capture").textContent = bas.capture_mode === "auto"
+        ? "Un chasseur qui reste tout près d'un fugitif quelques secondes le capture automatiquement. Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir »."
+        : "Un chasseur qui trouve un fugitif tout près de lui appuie sur « Capturer ». Le fugitif devient corrompu en secret et aide alors les chasseurs avec « Trahir ». Une tentative ratée impose une courte attente.";
       $("role-row").style.display = (bas.mon_role || bas.observateur) ? "flex" : "none";
       const rg = data.reglages;
       if (rg && rg.revelation_min) revMin = rg.revelation_min;
@@ -1201,15 +1286,19 @@
         btnTrahir.innerText = att > 0 ? `Trahir (${att}s)` : "Trahir";
         btnTrahir.disabled = att > 0;
       }
+      const btnCap = $("btn-capturer");
+      const peutCapturer = bas.mon_role === "chasseur" && phase === "CHASSE" && joueurActif && bas.capture_mode === "bouton";
+      btnCap.style.display = peutCapturer ? "block" : "none";
+      if (peutCapturer) { const w = bas.capture_attente_sec || 0; btnCap.innerText = w > 0 ? `Capturer (${w}s)` : "Capturer"; btnCap.disabled = w > 0; }
 
       // Salon (visible de tous avant le lancement)
       const salon = $("salon");
-      if (phase === "PREPARATION" && data.salon) { salon.style.display = "flex"; rendreSalon(data, bas); }
+      if (montrerSalon) { salon.style.display = "flex"; rendreSalon(data, bas, phase); }
       else { salon.style.display = "none"; signatures.salon = null; pidsVus.clear(); pretsVus.clear(); }
 
       // Bouton « prêt » (joueurs, dans le salon)
       const btnPret = $("btn-pret");
-      btnPret.style.display = (phase === "PREPARATION" && !bas.observateur) ? "block" : "none";
+      btnPret.style.display = (phase === "PREPARATION" && !bas.observateur && !bas.lecture_resume) ? "block" : "none";
       btnPret.innerText = bas.pret ? "Prêt ✓" : "Je suis prêt";
       btnPret.className = bas.pret ? "btn-center" : "btn-start";
 
@@ -1218,15 +1307,17 @@
         activerInterfaceAdmin(bas.code_partie);
         const btnPause = $("btn-pause");
         btnPause.style.display = enJeu || phase === "EN_PAUSE" ? "block" : "none";
+        $("btn-terminer").style.display = enJeu || phase === "EN_PAUSE" ? "block" : "none";
+        $("btn-retour-admin").style.display = phase === "FIN" ? "block" : "none";
         btnPause.innerText = phase === "EN_PAUSE" ? "Reprendre" : "Pause";
         if (data.admin) rendreDashboard(data.admin);
       } else if (adminActif) {
         // Cet appareil n'est plus l'organisateur (le PIN a été utilisé ailleurs) : on retire les commandes
         adminActif = false;
-        ["btn-pause", "btn-joueurs", "btn-reset", "btn-traces"].forEach((id) => { $(id).style.display = "none"; });
+        ["btn-pause", "btn-joueurs", "btn-reset", "btn-traces", "btn-terminer", "btn-retour-admin"].forEach((id) => { $(id).style.display = "none"; });
       }
 
-      if (phase === "FIN" && !finAffichee) {
+      if (enResume && !finAffichee) {
         finAffichee = true;
         $("fin-texte").innerText = `Vainqueurs : ${bas.gagnant || "-"}\n${bas.motif_fin || ""}`;
         $("fin-stats").replaceChildren(...(bas.stats_fin || []).map((st) => {
@@ -1242,7 +1333,7 @@
           l.append(b, t); return l;
         }));
         ouvrirModal("fin-modal");
-      }
+      } else if (!enResume && finAffichee) { finAffichee = false; fermerModal("fin-modal"); }
 
       document.querySelectorAll(".actions-row").forEach((r) => { r.style.display = [...r.children].some((c) => c.style.display !== "none") ? "flex" : "none"; });
       majFleche(data, bas);
