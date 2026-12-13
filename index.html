@@ -422,7 +422,7 @@
     <div class="card glass">
       <h3>Inviter des joueurs</h3>
       <p>Fais scanner ce QR code avec leur téléphone, ou envoie-leur le lien.</p>
-      <img id="invite-qr" alt="QR code" style="display:none;width:100%;max-width:240px;margin:4px auto 10px;border-radius:18px;background:#fff;padding:8px;image-rendering:pixelated;" />
+      <img id="invite-qr" alt="QR code" style="display:none;width:100%;max-width:260px;margin:4px auto 12px;border-radius:18px;background:#fff;" />
       <div id="invite-lien" style="display:none;font-size:12.5px;color:var(--text2);word-break:break-all;margin:0 0 12px;user-select:all;"></div>
       <div class="pill" id="invite-code" style="display:inline-block;margin-bottom:16px;"></div>
       <div class="stack">
@@ -533,7 +533,7 @@
         <div class="salon-titre">Salon</div>
         <button id="btn-aide-salon" class="btn-aide-mini" onclick="ouvrirModal('aide-modal')" aria-label="Aide">?</button>
       </div>
-      <div class="invite-row" id="invite-row" style="display:none;"><div><div class="invite-label">Code de la partie</div><div id="salon-code" class="invite-code"></div></div><button id="btn-inviter" class="mini ok" onclick="ouvrirInvitation()">QR code</button></div>
+      <div class="invite-row" id="invite-row" style="display:none;cursor:pointer;" onclick="ouvrirInvitation()"><div><div class="invite-label">Code de la partie</div><div id="salon-code" class="invite-code"></div></div><button id="btn-inviter" class="mini ok">QR code</button></div>
       <div class="prog">
         <div class="prog-txt"><span>Prêts</span><b id="prog-n">0/0</b></div>
         <div class="prog-bar"><div id="prog-fill"></div></div>
@@ -691,14 +691,20 @@
     }
     // --- Invitation : lien + QR code (le code de partie est déjà rempli chez ceux qui scannent) ---
     let lienInvitation = "";
+    // QR code en SVG net (zone blanche de 4 modules autour, comme l'exige la norme : meilleure lecture par l'appareil photo)
+    function qrSvg(texte) {
+      const q = qrcode(0, "M"); q.addData(texte); q.make();
+      const n = q.getModuleCount(), m = 4; let d = "";
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+      const t = n + 2 * m;
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+    }
     function ouvrirInvitation() {
       if (!codePartieAdmin) return afficherToast("Code indisponible, réessaie dans un instant.", true);
       lienInvitation = `${location.origin}/?code=${codePartieAdmin}`;
       const img = $("invite-qr");
-      try {   // le QR est dessiné sur le téléphone : aucune dépendance au serveur
-        const qr = qrcode(0, "M"); qr.addData(lienInvitation); qr.make();
-        img.src = qr.createDataURL(8, 2); img.style.display = "block";
-      } catch (e) { img.style.display = "none"; }
+      try { img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(qrSvg(lienInvitation)); img.style.display = "block"; }
+      catch (e) { img.style.display = "none"; afficherToast("QR code impossible à dessiner : utilise le lien ci-dessous.", true); }
       $("invite-lien").style.display = "block"; $("invite-lien").textContent = lienInvitation;
       $("invite-code").textContent = codePartieAdmin;
       ouvrirModal("invite-modal");
