@@ -399,6 +399,9 @@
     .invite-label { font-size: 12px; font-weight: 600; color: var(--text2); }
     .invite-code { font-size: 24px; font-weight: 800; letter-spacing: 3px; font-variant-numeric: tabular-nums; }
     .invite-row .mini { flex: none; }
+    .invite-panel { margin: 10px 0 4px; padding: 16px; border-radius: 22px; background: var(--card); text-align: center; animation: monte .35s cubic-bezier(.2,.8,.2,1) both; }
+    #invite-svg svg, #invite-svg img { display: block; width: 100%; max-width: 260px; height: auto; margin: 0 auto; border-radius: 14px; background: #fff; }
+    .invite-lien { font-size: 12px; color: var(--text2); word-break: break-all; margin: 12px 0; user-select: all; }
   </style>
 </head>
 <body>
@@ -423,6 +426,7 @@
       <h3>Inviter des joueurs</h3>
       <p>Fais scanner ce QR code avec leur téléphone, ou envoie-leur le lien.</p>
       <img id="invite-qr" alt="QR code" style="display:none;width:100%;max-width:260px;margin:4px auto 12px;border-radius:18px;background:#fff;image-rendering:pixelated;" />
+      <div id="invite-etat" style="font-size:11.5px;color:var(--text2);margin:0 0 12px;"></div>
       <div id="invite-lien" style="display:none;font-size:12.5px;color:var(--text2);word-break:break-all;margin:0 0 12px;user-select:all;"></div>
       <div class="pill" id="invite-code" style="display:inline-block;margin-bottom:16px;"></div>
       <div class="stack">
@@ -534,6 +538,11 @@
         <button id="btn-aide-salon" class="btn-aide-mini" onclick="ouvrirModal('aide-modal')" aria-label="Aide">?</button>
       </div>
       <div class="invite-row" id="invite-row" style="display:none;cursor:pointer;" onclick="ouvrirInvitation()"><div><div class="invite-label">Code de la partie</div><div id="salon-code" class="invite-code"></div></div><button id="btn-inviter" class="mini ok">QR code</button></div>
+      <div id="invite-panel" class="invite-panel" style="display:none;">
+        <div id="invite-svg"></div>
+        <div id="invite-lien2" class="invite-lien"></div>
+        <button class="btn-start" style="width:100%;" onclick="partagerLien()">Partager le lien</button>
+      </div>
       <div class="prog">
         <div class="prog-txt"><span>Prêts</span><b id="prog-n">0/0</b></div>
         <div class="prog-bar"><div id="prog-fill"></div></div>
@@ -572,6 +581,8 @@
   <script>
     "use strict";
     const $ = (id) => document.getElementById(id);
+    let erreursAffichees = 0;
+    window.addEventListener("error", (e) => { if (erreursAffichees++ < 3) { try { afficherToast("Bug : " + (e.message || "erreur inconnue"), true); } catch (x) {} } });
 
     // ------------------------------------------------------------------
     // Identité (aléatoire fort, gardée sur l'appareil) & état global
@@ -697,25 +708,25 @@
       const n = q.getModuleCount(), m = 4; let d = "";
       for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
       const t = n + 2 * m;
-      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="260" viewBox="0 0 ${t} ${t}" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
     }
-    // QR code fabriqué par le serveur (comme avant). Si le serveur n'en envoie pas, on le dessine sur le téléphone en secours.
+    // QR code : affiché directement dans le salon (touche la ligne « Code de la partie » pour l'ouvrir / le fermer).
+    // Il est dessiné sur le téléphone ; si ça échoue, on demande au serveur de le fabriquer.
     function ouvrirInvitation() {
+      const panneau = $("invite-panel");
+      if (panneau.style.display !== "none") { panneau.style.display = "none"; $("btn-inviter").textContent = "QR code"; return; }
       if (!codePartieAdmin) return afficherToast("Code indisponible, réessaie dans un instant.", true);
-      if (!envoyerAction({ action: "qr", base: location.origin })) return afficherToast("Pas de connexion au serveur : réessaie dans un instant.", true);
-    }
-    function recevoirQR(d) {
-      lienInvitation = d.lien || "";
-      const img = $("invite-qr");
+      lienInvitation = `${location.origin}/?code=${codePartieAdmin}`;
       let ok = false;
-      if (d.qr) { img.src = d.qr; ok = true; }
-      else { try { img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(qrSvg(lienInvitation)); ok = true; } catch (e) {} }
-      img.style.display = ok ? "block" : "none";
-      // si aucun QR n'a pu être fait, on affiche le lien en texte (à copier / partager)
-      $("invite-lien").style.display = ok ? "none" : "block";
-      $("invite-lien").textContent = ok ? "" : lienInvitation;
-      $("invite-code").textContent = d.code || "";
-      ouvrirModal("invite-modal");
+      try { $("invite-svg").innerHTML = qrSvg(lienInvitation); ok = true; } catch (e) { $("invite-svg").textContent = ""; }
+      $("invite-lien2").textContent = lienInvitation;
+      panneau.style.display = "block"; $("btn-inviter").textContent = "Masquer";
+      if (!ok) envoyerAction({ action: "qr", base: location.origin });
+      setTimeout(() => panneau.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
+    }
+    function recevoirQR(d) {   // secours : QR fabriqué par le serveur
+      if (d.lien) lienInvitation = d.lien;
+      if (d.qr && $("invite-svg").childElementCount === 0) { const im = document.createElement("img"); im.alt = "QR code"; im.src = d.qr; $("invite-svg").replaceChildren(im); }
     }
     async function partagerLien() {
       if (!lienInvitation) return;
@@ -1172,6 +1183,7 @@
       const code = $("salon-code");
       const montrerCode = bas.est_admin && bas.code_partie;
       $("invite-row").style.display = montrerCode ? "flex" : "none";
+      if (!montrerCode) $("invite-panel").style.display = "none";
       code.textContent = bas.code_partie || "";
 
 
