@@ -422,7 +422,7 @@
     <div class="card glass">
       <h3>Inviter des joueurs</h3>
       <p>Fais scanner ce QR code avec leur téléphone, ou envoie-leur le lien.</p>
-      <img id="invite-qr" alt="QR code" style="display:none;width:100%;max-width:260px;margin:4px auto 12px;border-radius:18px;background:#fff;" />
+      <img id="invite-qr" alt="QR code" style="display:none;width:100%;max-width:260px;margin:4px auto 12px;border-radius:18px;background:#fff;image-rendering:pixelated;" />
       <div id="invite-lien" style="display:none;font-size:12.5px;color:var(--text2);word-break:break-all;margin:0 0 12px;user-select:all;"></div>
       <div class="pill" id="invite-code" style="display:inline-block;margin-bottom:16px;"></div>
       <div class="stack">
@@ -699,17 +699,24 @@
       const t = n + 2 * m;
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
     }
+    // QR code fabriqué par le serveur (comme avant). Si le serveur n'en envoie pas, on le dessine sur le téléphone en secours.
     function ouvrirInvitation() {
       if (!codePartieAdmin) return afficherToast("Code indisponible, réessaie dans un instant.", true);
-      lienInvitation = `${location.origin}/?code=${codePartieAdmin}`;
+      if (!envoyerAction({ action: "qr", base: location.origin })) return afficherToast("Pas de connexion au serveur : réessaie dans un instant.", true);
+    }
+    function recevoirQR(d) {
+      lienInvitation = d.lien || "";
       const img = $("invite-qr");
-      try { img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(qrSvg(lienInvitation)); img.style.display = "block"; }
-      catch (e) { img.style.display = "none"; afficherToast("QR code impossible à dessiner : utilise le lien ci-dessous.", true); }
-      $("invite-lien").style.display = "block"; $("invite-lien").textContent = lienInvitation;
-      $("invite-code").textContent = codePartieAdmin;
+      let ok = false;
+      if (d.qr) { img.src = d.qr; ok = true; }
+      else { try { img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(qrSvg(lienInvitation)); ok = true; } catch (e) {} }
+      img.style.display = ok ? "block" : "none";
+      // si aucun QR n'a pu être fait, on affiche le lien en texte (à copier / partager)
+      $("invite-lien").style.display = ok ? "none" : "block";
+      $("invite-lien").textContent = ok ? "" : lienInvitation;
+      $("invite-code").textContent = d.code || "";
       ouvrirModal("invite-modal");
     }
-    function recevoirQR() {}   // ancien QR serveur : remplacé par le QR local
     async function partagerLien() {
       if (!lienInvitation) return;
       try { if (navigator.share) { await navigator.share({ title: "Manhunt", url: lienInvitation }); return; } }
